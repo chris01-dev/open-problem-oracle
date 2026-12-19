@@ -187,6 +187,17 @@ def _nodes(w: Warehouse, roots: set[str]) -> list[dict[str, Any]]:
     epoch = con.execute("SELECT min(committed_at) FROM commits").fetchall()[0][0]
     statement_claim = dict(con.execute("SELECT node, claim FROM statements").fetchall())
 
+    first_pull = dict(
+        con.execute("SELECT node, min(created_at) FROM pulls WHERE node IS NOT NULL GROUP BY node").fetchall()
+    )
+
+    def first_evidence(*nodes: str) -> Any:
+        """The earliest sign that any of these nodes existed: a pull request naming it, or its fall."""
+        seen = [first_pull[n] for n in nodes if n in first_pull]
+        seen += [credited[n][0] for n in nodes if n in credited]
+        seen += [first[(n, "proof")][0] for n in nodes if (n, "proof") in first]
+        return min(seen) if seen else None
+
     def solved(node: str) -> tuple[Any, int | None]:
         if node in credited:
             return credited[node]
@@ -206,6 +217,10 @@ def _nodes(w: Warehouse, roots: set[str]) -> list[dict[str, Any]]:
         elif lean and not formalized_here:
             # A target that came with the upstream library was there from the first day.
             target_at, target_basis = created or epoch, "upstream"
+        elif lean and first_evidence(pid) is not None:
+            # The statement's merge left no trace. The node is shown from the first sign that it existed,
+            # which is no earlier than the truth: it can hide part of the past, never reveal the future.
+            target_at, target_basis = first_evidence(pid), "first evidence"
         else:
             target_at, target_basis = None, None
         at, pr = solved(pid)
@@ -226,10 +241,15 @@ def _nodes(w: Warehouse, roots: set[str]) -> list[dict[str, Any]]:
                 "solved_pr": pr,
             }
         )
-    for sid, reduction, target, root, depth, claim in con.execute(
-        "SELECT id, reduction, target, root, depth, claim FROM hypotheses"
-    ).fetchall():
+    siblings: dict[str, list[str]] = defaultdict(list)
+    hypotheses = con.execute("SELECT id, reduction, target, root, depth, claim FROM hypotheses").fetchall()
+    for sid, reduction, *_ in hypotheses:
+        siblings[reduction].append(sid)
+    for sid, reduction, target, root, depth, claim in hypotheses:
         merged = first.get((reduction, "reduction"))
+        if merged is None:
+            seen = first_evidence(*siblings[reduction])
+            merged = (seen, None, "first evidence") if seen is not None else None
         at, pr = solved(sid)
         out.append(
             {
@@ -241,14 +261,20 @@ def _nodes(w: Warehouse, roots: set[str]) -> list[dict[str, Any]]:
                 "depth": depth,
                 "claim": claim,
                 "created_at": merged[0] if merged else None,
-                "created_basis": f"reduction merge ({merged[2]})" if merged else None,
+                "created_basis": _step_basis(merged),
                 "target_at": merged[0] if merged else None,
-                "target_basis": f"reduction merge ({merged[2]})" if merged else None,
+                "target_basis": _step_basis(merged),
                 "solved_at": at,
                 "solved_pr": pr,
             }
         )
     return out
+
+
+def _step_basis(merged: tuple | None) -> str | None:
+    if merged is None:
+        return None
+    return merged[2] if merged[2] == "first evidence" else f"reduction merge ({merged[2]})"
 
 
 def _events(w: Warehouse) -> None:

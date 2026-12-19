@@ -105,10 +105,11 @@ def test_unexplained_files_are_dated_by_lookup(world):
     world.con.execute("DELETE FROM pulls WHERE number = 20")
     derive(world)
     assert world.undated_files() == [("reductions/A.a.R1.lean", "reductions", "A.a.R1")]
-    assert rows(world, "SELECT created_at FROM nodes WHERE id = 'A.a.R1.H2'") == [(None,)]
+    # Until then the step is only known from the first sign that it existed.
+    assert rows(world, "SELECT created_basis FROM nodes WHERE id = 'A.a.R1.H2'") == [("first evidence",)]
 
     host = FakeHost({"reductions/A.a.R1.lean": ("abc", "2026-12-02T09:00:00Z")})
-    assert world.load_file_dates(host, "o/r") == {"undated": 1, "looked_up": 1}
+    assert world.load_file_dates(host, "o/r") == {"undated": 1, "looked_up": 1, "failed": 0}
     derive(world)
     assert rows(world, "SELECT kind, basis FROM merges WHERE node = 'A.a.R1'") == [("reduction", "lookup")]
     assert rows(world, "SELECT strftime(created_at, '%m-%d %H') FROM nodes WHERE id = 'A.a.R1.H2'") == [
@@ -178,3 +179,18 @@ def test_credited_pull_request_is_a_proof_even_if_first(world):
     world.con.execute("UPDATE commits SET pr = NULL WHERE pr = 10")
     derive(world)
     assert rows(world, "SELECT kind, pr FROM merges WHERE node = 'mo-1'") == [("proof", 30)]
+
+
+def test_untraceable_merges_fall_back_to_first_evidence(world):
+    # Neither the reduction nor mo-1's statement can be dated from commits or pull requests.
+    world.con.execute("DELETE FROM pulls WHERE number IN (10, 20)")
+    world.con.execute("DELETE FROM mentions WHERE node = 'mo-1'")
+    world.con.execute("UPDATE commits SET pr = NULL WHERE pr IN (10, 20)")
+    derive(world)
+    got = dict(rows(world, "SELECT id, target_basis FROM nodes"))
+    assert got["mo-1"] == got["A.a.R1.H1"] == got["A.a.R1.H2"] == "first evidence"
+    when = dict(rows(world, "SELECT id, strftime(target_at, '%m-%d %H') FROM nodes"))
+    # mo-1: its proof pull request was opened on the 5th at 08:00.
+    assert when["mo-1"] == "12-05 08"
+    # Both steps appear when the first of them was first worked on (the 3rd at 09:00).
+    assert when["A.a.R1.H1"] == when["A.a.R1.H2"] == "12-03 09"

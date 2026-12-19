@@ -12,6 +12,7 @@ import duckdb
 import pyarrow as pa
 
 from opo.ingest.github import GitHub
+from opo.ingest.http import FetchError
 from opo.ingest.mirror import Mirror
 from opo.ingest.pulls import PullLog
 from opo.ingest.snapshots import Snapshot
@@ -34,6 +35,7 @@ _ARROW = {
     "DATE": pa.string(),
 }
 _PULL_URL = re.compile(r"/pull/(\d+)")
+MAX_LOOKUP_FAILURES = 3
 # SQL for the kind of file a folder holds; {col} is the column carrying the folder name.
 FOLDER_KIND = "CASE {col} WHEN 'proofs' THEN 'proof' WHEN 'reductions' THEN 'reduction' ELSE 'statement' END"
 _HYPOTHESIS = re.compile(r"H(\d+)")
@@ -271,9 +273,18 @@ class Warehouse:
     def load_file_dates(self, gh: GitHub, repo: str, limit: int | None = None) -> dict[str, int]:
         """Ask the repository host when each undated file was first committed."""
         todo = self.undated_files()
-        rows = []
+        rows, failures, asked = [], 0, 0
         for path, folder, node in todo[: limit or None]:
-            hit = gh.first_commit(repo, path)
+            try:
+                hit = gh.first_commit(repo, path)
+            except FetchError as e:
+                # The host computes a file's history on demand and gives up on very large repositories.
+                failures += 1
+                log.warning("no history for %s: %s", path, e)
+                if failures >= MAX_LOOKUP_FAILURES:
+                    break
+                continue
+            asked += 1
             rows.append(
                 {
                     "path": path,
@@ -283,11 +294,11 @@ class Warehouse:
                     "sha": hit[0] if hit else None,
                 }
             )
-            if len(rows) >= 200:
+            if len(rows) >= 50:
                 self.insert("file_dates", rows)
                 rows = []
         self.insert("file_dates", rows)
-        return {"undated": len(todo), "looked_up": min(len(todo), limit or len(todo))}
+        return {"undated": len(todo), "looked_up": asked, "failed": failures}
 
     # ---- catalogue history ---------------------------------------------------------------------------
 

@@ -33,6 +33,12 @@ CHECKS: dict[str, tuple[str, float, str]] = {
         0.01,
         "problems formalised on the site whose statement could not be dated",
     ),
+    "dated_by_first_evidence": (
+        """SELECT count(*) FILTER (WHERE target_basis = 'first evidence') / greatest(count(*), 1)
+           FROM nodes WHERE target_at IS NOT NULL""",
+        0.05,
+        "nodes whose start is only an upper bound (the first sign that they existed)",
+    ),
     "solved_before_target": (
         """SELECT count(*) FILTER (WHERE solved_at < target_at - INTERVAL 5 MINUTE) / greatest(count(*), 1)
            FROM nodes WHERE solved_at IS NOT NULL AND target_at IS NOT NULL""",
