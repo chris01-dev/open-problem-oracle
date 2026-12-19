@@ -130,3 +130,35 @@ def test_library_snapshot(tmp_path):
         "module": "Mathlib.Data.Nat.Prime.Defs",
     }
     assert snap.manifest["meta"] == {"declarations": 2, "modules": 1}
+
+
+def test_erdos_status_rows(tmp_path):
+    from opo.ingest.erdos import FILE, rows
+
+    text = """
+- number: "1"
+  prize: "$500"
+  informal_status: {state: "disproved", last_update: "2025-08-31"}
+  formal_status: {state: "Lean", last_update: "2026-09-03"}
+  formalized: {state: "yes", last_update: "2025-08-31"}
+  forum: {posts: 6, proof_claims: 4}
+  oeis: ["A276661"]
+  tags: ["number theory"]
+- number: "2"
+  prize: "no"
+  informal_status: {state: "open", last_update: 2025-08-31}
+  formal_status: {state: "unformalized"}
+  formalized: {state: "no"}
+"""
+    store = SnapshotStore(tmp_path)
+    with store.new("erdos") as snap:
+        snap.add_bytes(FILE, text.encode(), "u")
+    one, two = rows(store.latest("erdos"))
+    assert one["number"] == 1 and one["prize"] == "$500" and one["formalized"]
+    assert (one["informal_state"], one["informal_updated"], one["formal_updated"]) == (
+        "disproved",
+        "2025-08-31",
+        "2026-09-03",
+    )
+    assert (one["forum_posts"], one["proof_claims"], one["oeis"]) == (6, 4, ["A276661"])
+    assert two["prize"] is None and not two["formalized"] and two["informal_updated"] == "2025-08-31"

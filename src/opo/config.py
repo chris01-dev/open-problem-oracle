@@ -14,6 +14,7 @@ class Settings(BaseSettings):
 
     site_url: str = "https://lefttosolve.com"
     source_repo: str = "lefttosolve2/open-math-agents"
+    erdos_repo: str = "teorth/erdosproblems"
     user_agent: str = "opo/0.1"
     # Optional. Without a token GitHub allows 60 requests an hour, which is too few for pull-request history.
     github_token: str | None = None

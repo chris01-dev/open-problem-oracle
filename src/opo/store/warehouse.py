@@ -245,6 +245,13 @@ class Warehouse:
         self.set_meta("library_snapshot", snap.created_at.isoformat())
         return n
 
+    def load_erdos(self, snap: Snapshot) -> int:
+        from opo.ingest.erdos import rows
+
+        n = self.insert("erdos_status", rows(snap), replace=True)
+        self.set_meta("erdos_snapshot", snap.created_at.isoformat())
+        return n
+
     def undated_files(self) -> list[tuple[str, str, str]]:
         """(path, folder, node) of mirrored files that no merge accounts for and no lookup has dated."""
         kind = FOLDER_KIND.format(col="f.folder")

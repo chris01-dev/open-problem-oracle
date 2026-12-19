@@ -152,6 +152,19 @@ RAW = {
         kind VARCHAR,
         module VARCHAR
     """,
+    "erdos_status": """
+        number INTEGER PRIMARY KEY,
+        prize VARCHAR,
+        informal_state VARCHAR,
+        informal_updated DATE,
+        formal_state VARCHAR,
+        formal_updated DATE,
+        formalized BOOLEAN,
+        forum_posts INTEGER,
+        proof_claims INTEGER,
+        tags VARCHAR[],
+        oeis VARCHAR[]
+    """,
     "file_dates": """
         path VARCHAR PRIMARY KEY,
         folder VARCHAR,

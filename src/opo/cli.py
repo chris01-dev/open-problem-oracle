@@ -95,6 +95,21 @@ def snapshot_library_cmd() -> None:
     typer.echo(f"{snap.path}  {json.dumps(snap.manifest['meta'])}")
 
 
+@snapshot_app.command("erdos")
+def snapshot_erdos_cmd() -> None:
+    """Take a snapshot of the Erdős problem status file."""
+    from opo.ingest.erdos import snapshot_erdos
+    from opo.ingest.github import GitHub
+    from opo.ingest.http import Fetcher
+    from opo.ingest.snapshots import SnapshotStore
+
+    s = get_settings()
+    s.ensure_dirs()
+    with Fetcher(s.user_agent, spacing=s.github_spacing) as fetcher:
+        snap = snapshot_erdos(s, GitHub(fetcher, s.github_token), SnapshotStore(s.snapshots_dir))
+    typer.echo(f"{snap.path}  {json.dumps(snap.manifest['meta'])}")
+
+
 @snapshot_app.command("list")
 def snapshot_list() -> None:
     """List stored snapshots."""
@@ -205,6 +220,9 @@ def build(
         library = store.latest("library")
         if library is not None and w.meta("library_snapshot") != library.created_at.isoformat():
             report["library"] = w.load_library(library)
+        erdos = store.latest("erdos")
+        if erdos is not None and w.meta("erdos_snapshot") != erdos.created_at.isoformat():
+            report["erdos"] = w.load_erdos(erdos)
         report["derived"] = derive(w)
         if lookups:
             from opo.ingest.github import GitHub
