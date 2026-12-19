@@ -244,3 +244,14 @@ def test_triage_lists_last_open_hypotheses(forecasts):
     assert item["closes_problem"] is True and item["hypotheses"] == 2 and item["chance"] == 0.4
     assert forecasts.get("/api/triage", params={"closes": "problem", "sort": "oldest"}).json()["total"] == 1
     assert forecasts.get("/api/triage", params={"sort": "nonsense"}).status_code == 422
+
+
+def test_search_says_when_the_index_is_missing(client, tmp_path):
+    from opo.api.app import get_search
+    from opo.api.search import SearchService
+    from opo.config import Settings
+
+    settings = Settings(data_dir=tmp_path, embedder_model="hash")
+    app.dependency_overrides[get_search] = lambda: SearchService(settings)
+    r = client.get("/api/search", params={"q": "sum of two primes"})
+    assert r.status_code == 503 and "opo index" in r.json()["detail"]
