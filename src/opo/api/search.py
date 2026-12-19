@@ -12,6 +12,8 @@ from opo.models.tasks import RELATIONS
 from opo.retrieval.search import Result, Searcher
 
 EXCERPT = 420
+# Results are nodes, and a node is represented by its formal claim, whatever else the index holds.
+KINDS = ("claim",)
 
 
 class SearchUnavailable(RuntimeError):
@@ -46,7 +48,7 @@ class SearchService:
             raise ValueError(f"unknown relation {relation!r}")
         with self._lock:
             searcher = self._load(rerank)
-            found = searcher.search(text, relation, limit=limit, rerank=rerank)
+            found = searcher.search(text, relation, limit=limit, kinds=KINDS, rerank=rerank)
         return {
             "relation": relation,
             "reranked": bool(rerank and searcher.reranker is not None),
