@@ -879,6 +879,7 @@ dependencies = [
     { name = "duckdb" },
     { name = "fastapi" },
     { name = "httpx" },
+    { name = "lancedb" },
     { name = "numpy" },
     { name = "pyarrow" },
     { name = "pydantic" },
@@ -891,7 +892,6 @@ dependencies = [
 
 [package.optional-dependencies]
 index = [
-    { name = "lancedb" },
     { name = "sentence-transformers" },
     { name = "torch" },
     { name = "transformers" },
@@ -908,7 +908,7 @@ requires-dist = [
     { name = "duckdb", specifier = ">=1.1" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "lancedb", marker = "extra == 'index'", specifier = ">=0.20" },
+    { name = "lancedb", specifier = ">=0.20" },
     { name = "numpy", specifier = ">=2" },
     { name = "pyarrow", specifier = ">=17" },
     { name = "pydantic", specifier = ">=2.8" },
