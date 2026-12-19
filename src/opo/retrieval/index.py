@@ -111,13 +111,17 @@ class ChunkIndex:
         chunks: Iterable[Chunk],
         batch: int = 256,
         progress: Callable[[int, int], None] | None = None,
+        kinds: Sequence[str] | None = None,
     ) -> dict[str, int]:
         """Make the index hold exactly these chunks.
 
         Only chunks whose text is new or changed are embedded. A chunk whose text is the same but whose
         start or metadata moved (a merge was dated later on, say) keeps its vector and is rewritten.
+        With ``kinds`` the run is about those kinds only: chunks of every other kind are left as they are.
         """
         held = self.held()
+        if kinds is not None:
+            held = {i: v for i, v in held.items() if i.split(":", 1)[0] in set(kinds)}
         wanted: dict[str, Chunk] = {c.id: c for c in chunks}
         rows_of = {i: c.row() for i, c in wanted.items()}
         for row in rows_of.values():

@@ -99,3 +99,13 @@ def test_keyword_query_keeps_words_and_symbols():
     q = keyword_query("theorem t : ∀ n, Nat.Prime.two_le n → (2 ≤ n)").split()
     assert {"nat", "prime", "two_le", "two", "∀", "≤"} <= set(q)
     assert "(" not in q and ":" not in q and "," not in q
+
+
+def test_a_run_about_some_kinds_leaves_the_others(index):
+    reviews = [c for c in CHUNKS if c.kind == "review"]
+    out = index.sync([*reviews, chunk("p2", "review", "Checked against the source.", 7)], kinds=["review"])
+    assert (out["embedded"], out["removed"]) == (1, 0)
+    assert index.count() == len(CHUNKS) + 1
+    # Without the scope the same call would have dropped every claim.
+    out = index.sync(reviews, kinds=["review"])
+    assert out["removed"] == 1 and index.count() == len(CHUNKS)

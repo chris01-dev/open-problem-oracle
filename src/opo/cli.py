@@ -289,7 +289,7 @@ def index(
         if done == total or done % 2560 == 0:
             typer.echo(f"embedded {done} of {total}")
 
-    typer.echo(json.dumps({"model": model.name, **ix.sync(chunks, progress=progress)}))
+    typer.echo(json.dumps({"model": model.name, **ix.sync(chunks, progress=progress, kinds=wanted)}))
 
 
 @app.command()
