@@ -184,6 +184,7 @@ export type SystemProfile = {
   misstated: number
 }
 export type Scoreboard = {
+  neighbour_evidence?: boolean
   focus?: FocusScore | null
   profiles?: SystemProfile[]
   known_until?: string
