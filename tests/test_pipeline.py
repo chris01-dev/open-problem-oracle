@@ -88,7 +88,7 @@ def test_scoreboard_scores_closed_windows_only():
     assert not any(d["live"] for d in one["days"])
     assert one["auc"] > 0.7 and abs(one["solved"] - one["forecast"]) < 0.06
     assert sum(b["n"] for b in one["bins"]) == one["n"]
-    assert [a["age"] for a in one["ages"]] == ["1 to 3 days", "3 to 7 days", "over a week"]
+    assert [a["age"] for a in one["ages"]] == ["1 to 3 days", "3 to 7 days", "1 to 2 weeks"]
     systems = {(s["system"], s["horizon_days"]): s for s in board["systems"]}
     lead = systems[(record.roster[0], 1)]
     assert lead["auc"] > 0.75 and abs(lead["delivered"] - lead["forecast"]) < 0.05

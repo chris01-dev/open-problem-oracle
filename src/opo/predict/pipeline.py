@@ -21,7 +21,13 @@ from opo.predict.ledger import HORIZONS, SHARE, Ledger
 from opo.store.warehouse import Warehouse
 
 EDGES = (0.0, 0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7, 0.9, 1.0)
-AGES = ((0, 24, "under a day"), (24, 72, "1 to 3 days"), (72, 168, "3 to 7 days"), (168, None, "over a week"))
+AGES = (
+    (0, 24, "under a day"),
+    (24, 72, "1 to 3 days"),
+    (72, 168, "3 to 7 days"),
+    (168, 336, "1 to 2 weeks"),
+    (336, None, "over 2 weeks"),
+)
 MIN_SCORED = 50
 
 

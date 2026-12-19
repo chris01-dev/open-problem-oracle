@@ -5,9 +5,11 @@ Three choices, each made because the alternative measurably failed on this recor
 1. The model predicts whether a node falls within the next day. One-day outcomes settle after a day and
    cover nodes of every age, so the model is never asked about an age it has not seen. A model fitted
    directly on seven-day outcomes had to extrapolate and forecast 7% where 19% happened.
-2. The level is corrected every day by a two-parameter map. The newest settled day is held out of the
-   fit, the fitted model is scored on it, and the map is whatever brings those forecasts in line with what
-   happened. The solve rate moves in bursts; without the map the daily forecast averaged 2.2% against 3.9%.
+2. The level is corrected every day. The newest settled day is held out of the fit, the fitted model is
+   scored on it, and a two-parameter map brings those forecasts in line with what happened; a further
+   shift per age band and kind follows, because bursts of fast solves on fresh nodes say little about
+   nodes that have been open for weeks. Without any correction the daily forecast averaged 2.2% against
+   3.9%; with the map alone, problems open more than two weeks were forecast at 0.7% a day against 0.4%.
 3. Longer horizons are a survival product: the chance of surviving each of the next days, with the node's
    age advanced and nothing else assumed to change.
 
@@ -43,6 +45,11 @@ class ForecastConfig:
     half_life_days: float = 5.0
     # The newest settled days, held out of the fit and used to set the level.
     level_days: int = 1
+    # The level is set separately for nodes of different ages (hours since they could first be worked on)
+    # and kinds: bursts of fast solves happen on fresh nodes and say little about long-open ones.
+    level_ages: tuple[float, ...] = (72.0, 168.0, 336.0)
+    # A group's own correction counts in full only once it has seen this many solves several times over.
+    level_trust: float = 20.0
     min_train_days: int = 3
     seed: int = 0
 
@@ -53,6 +60,7 @@ class HazardForecaster:
     columns: list[str] = field(default_factory=list)
     model: lgb.LGBMClassifier | None = None
     level: tuple[float, float] = (0.0, 1.0)
+    shifts: dict[int, float] = field(default_factory=dict)
 
     def fit(self, rows: pd.DataFrame) -> "HazardForecaster":
         """Fit on rows whose one-day outcome is settled."""
@@ -90,9 +98,41 @@ class HazardForecaster:
         self.fit(rows[~recent])
         check = rows[recent]
         forecasts, outcomes = self.daily(check), check[LABEL].astype(int).to_numpy()
-        if len(check) >= 200 and 0 < outcomes.sum() < len(outcomes):
-            self.level = fit_map(forecasts, outcomes, slope=True)
+        self.level, self.shifts = (0.0, 1.0), {}
+        if len(check) < 200 or not 0 < outcomes.sum() < len(outcomes):
+            return self
+        self.level = fit_map(forecasts, outcomes, slope=True)
+        mapped = apply_map(forecasts, *self.level)
+        groups = self._groups(check, 0)
+        for key in np.unique(groups):
+            inside = groups == key
+            solves = int(outcomes[inside].sum())
+            if solves == 0 or solves == inside.sum():
+                # Nothing to fit a shift on; lean on how far the forecasts overshoot an empty group.
+                expected = float(mapped[inside].sum())
+                shift = -np.log1p(expected) if solves == 0 else 0.0
+                self.shifts[int(key)] = float(shift)
+                continue
+            shift, _ = fit_map(mapped[inside], outcomes[inside], slope=False)
+            self.shifts[int(key)] = float(shift) * solves / (solves + self.config.level_trust)
         return self
+
+    def _groups(self, rows: pd.DataFrame, days_older: int) -> np.ndarray:
+        """A code for each row's age band and kind, at its age ``days_older`` days from now."""
+        hours = rows["hours_with_target"].to_numpy(dtype=float) + 24.0 * days_older
+        band = np.digitize(hours, self.config.level_ages)
+        step = (
+            (rows["kind"].astype(str) == "step").to_numpy() if "kind" in rows else np.zeros(len(rows), bool)
+        )
+        return band * 2 + step
+
+    def _levelled(self, raw: np.ndarray, rows: pd.DataFrame, days_older: int) -> np.ndarray:
+        mapped = apply_map(raw, *self.level)
+        if not self.shifts:
+            return mapped
+        groups = self._groups(rows, days_older)
+        shift = np.array([self.shifts.get(int(g), 0.0) for g in np.unique(groups)])
+        return apply_map(mapped, shift[np.searchsorted(np.unique(groups), groups)], 1.0)
 
     def daily(self, rows: pd.DataFrame, days_older: int = 0) -> np.ndarray:
         """Raw chance of falling within a day, each row imagined ``days_older`` days later and still open."""
@@ -117,7 +157,7 @@ class HazardForecaster:
             raw = self.daily(rows, k)
             if k == 0:
                 out["raw_1d"] = raw
-            survive *= 1.0 - apply_map(raw, *self.level)
+            survive *= 1.0 - self._levelled(raw, rows, k)
             if k + 1 in self.config.horizons:
                 out[f"p_{k + 1}d"] = np.clip(1.0 - survive, EPS, 1 - EPS)
         return out

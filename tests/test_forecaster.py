@@ -93,3 +93,47 @@ def test_level_map_catches_up_with_a_burst():
 def test_backtest_needs_history():
     assert backtest(record(days=3), CFG).empty
     assert not backtest(record(days=4), CFG).empty
+
+
+def test_level_is_set_per_age_band():
+    """Fresh nodes burst while old ones do not: each band gets its own correction."""
+    rng = np.random.default_rng(3)
+    parts = []
+    for d in range(7):
+        n = 4000
+        signal = rng.normal(size=n)
+        age = np.where(rng.random(n) < 0.5, rng.uniform(0, 60, n), rng.uniform(400, 900, n))
+        lift = 1.5 if d >= 5 else 0.0
+        p = 1 / (1 + np.exp(-(1.2 * signal - 2.5 + np.where(age < 72, lift, 0.0))))
+        parts.append(
+            pd.DataFrame(
+                {
+                    "id": [f"n{d}-{i}" for i in range(n)],
+                    "root": [f"r{i % 60}" for i in range(n)],
+                    "landmark": pd.Timestamp("2026-12-01", tz="UTC") + pd.Timedelta(days=d),
+                    "signal": signal,
+                    "bucket": rng.integers(0, 4, n),
+                    "hours_with_target": age,
+                    "kind": "problem",
+                    "solved_1d": rng.random(n) < p,
+                }
+            )
+        )
+    frame = pd.concat(parts, ignore_index=True)
+    frame["kind"] = frame["kind"].astype("category")
+    known, today = frame[frame["landmark"].dt.day <= 6], frame[frame["landmark"].dt.day == 7]
+
+    def gaps(config):
+        f = HazardForecaster(config)
+        f.fit_with_level(known)
+        made = f.forecast(today)
+        fresh = (today["hours_with_target"] < 72).to_numpy()
+        y = today["solved_1d"].to_numpy()
+        return made.loc[fresh, "p_1d"].mean() - y[fresh].mean(), made.loc[~fresh, "p_1d"].mean() - y[
+            ~fresh
+        ].mean()
+
+    banded = gaps(CFG)
+    single = gaps(ForecastConfig(trees=40, leaves=15, min_leaf=20, min_train_days=2, level_trust=1e12))
+    assert abs(banded[0]) < 0.04 and abs(banded[1]) < 0.03
+    assert abs(banded[1]) < abs(single[1])
