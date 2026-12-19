@@ -82,6 +82,12 @@ questions and for 61% after rereading (among the first ten: 65% and 73%); a rere
 two seconds on one GPU. The reranker is the size that fits beside the embedder on a 32 GB card; in a
 smaller trial a model twice its size was level on this task and somewhat better at finding reduction
 steps.
+A query's embedding can also be corrected by a small learned map, fitted by ridge regression on earlier
+questions whose answers are known (``opo adapt``): documents keep their vectors, so nothing is embedded
+again. On later questions it helped a little everywhere (reduction steps among the first ten: 33% to
+35%; formal statements: 65% to 66%), within the uncertainty of 300 questions. ``opo evaluate`` uses a
+map only if it was fitted on questions from before the evaluation's cut-off day.
+
 The same embeddings link every claim to its nearest claims (``opo neighbours``); how those neighbours
 fared, as of each morning, is evidence in the forecast and is listed on every problem page.
 
@@ -146,6 +152,7 @@ without the index, with less evidence):
     uv run opo index --kinds claim       # embeddings and keyword index
     uv run opo neighbours                # nearest claims of every claim
     uv run opo forecast                  # replay, today's forecast, scoreboard
+    uv run opo adapt --cutoff 2026-12-10 # optional: fit the query maps on earlier questions
     uv run opo evaluate                  # retrieval scores on later questions
 
 After the first build, one command does the daily round: fetch what changed, rebuild, check, forecast
@@ -153,7 +160,7 @@ and score. It stops before forecasting if the data checks fail.
 
 .. code-block:: sh
 
-    uv run opo refresh
+    uv run opo refresh            # add --index to embed new claims as well (needs a GPU)
 
 Run the API and the web interface:
 

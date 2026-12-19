@@ -446,6 +446,10 @@ REFRESH_STEPS: tuple[tuple[str, ...], ...] = (
 )
 
 
+# With --index: embed what is new and relink similar claims, so today's forecast sees today's claims.
+INDEX_STEPS: tuple[tuple[str, ...], ...] = (("index",), ("neighbours",))
+
+
 def _run_step(args: tuple[str, ...]) -> int:
     """Run one command of this program in-process and return its exit code."""
     code = typer.main.get_command(app).main(args=list(args), standalone_mode=False)
@@ -453,13 +457,18 @@ def _run_step(args: tuple[str, ...]) -> int:
 
 
 @app.command()
-def refresh() -> None:
+def refresh(
+    index: bool = typer.Option(False, help="Also embed new text and relink similar claims (needs a GPU)."),
+) -> None:
     """The daily run: fetch what changed, rebuild the warehouse, check it, forecast and score.
 
     Stops at the first step that fails, so a forecast is never recorded on top of data that did not
     pass its checks.
     """
-    for args in REFRESH_STEPS:
+    steps = list(REFRESH_STEPS)
+    if index:
+        steps[-1:-1] = INDEX_STEPS
+    for args in steps:
         typer.echo("== " + " ".join(args))
         code = _run_step(args)
         if code:

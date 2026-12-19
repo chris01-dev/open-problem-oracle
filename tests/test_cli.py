@@ -36,3 +36,11 @@ def test_a_step_runs_in_process(tmp_path, monkeypatch):
         assert cli._run_step(("info",)) == 0
     finally:
         get_settings.cache_clear()
+
+
+def test_refresh_can_index_before_forecasting(monkeypatch):
+    seen = []
+    monkeypatch.setattr(cli, "_run_step", lambda args: seen.append(args) or 0)
+    assert runner.invoke(cli.app, ["refresh", "--index"]).exit_code == 0
+    assert seen[-3:] == [("index",), ("neighbours",), ("forecast",)]
+    assert seen.index(("quality",)) < seen.index(("index",))
