@@ -88,6 +88,11 @@ again. On later questions it helped a little everywhere (reduction steps among t
 35%; formal statements: 65% to 66%), within the uncertainty of 300 questions. ``opo evaluate`` uses a
 map only if it was fitted on questions from before the evaluation's cut-off day.
 
+Reduction strategies, review verdicts and the lemmas cited by accepted proofs are indexed too. Each
+problem page shows, for claims like its own: how they were reduced, what reviewers said of them, and
+which library lemmas their proofs cited. The last was checked forward in time: of ten lemmas suggested
+this way, 48% are cited by the proof that later lands, against 25% for the ten commonest lemmas.
+
 The same embeddings link every claim to its nearest claims (``opo neighbours``); how those neighbours
 fared, as of each morning, is evidence in the forecast and is listed on every problem page.
 

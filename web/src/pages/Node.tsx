@@ -126,6 +126,7 @@ function Detail({ node }: { node: NodeDetail }) {
   const events = useLoad(`events:${node.id}`, (s) => api.events(node.id, s))
   const forecast = useLoad(`forecast:${node.id}`, (s) => api.forecast(node.id, s))
   const similar = useLoad(`similar:${node.id}`, (s) => api.similar(node.id, s))
+  const evidence = useLoad(`evidence:${node.id}`, (s) => api.evidence(node.id, s))
   const outcome = node.solves[0]?.outcome
   const isStep = node.kind === 'step'
   return (
@@ -231,6 +232,51 @@ function Detail({ node }: { node: NodeDetail }) {
                   >
                     {item.role && <MathText text={item.role} className="row-excerpt" />}
                   </NodeLine>
+                ))}
+              </ul>
+            </Section>
+          )}
+          {evidence.state === 'ready' && evidence.data.strategies.length > 0 && (
+            <Section title="How similar claims were reduced">
+              <ul className="rows">
+                {evidence.data.strategies.map((item, i) => (
+                  <NodeLine
+                    key={`${item.id}-${i}`}
+                    node={item}
+                    lead={<span className="muted">{percent(item.similarity)} alike</span>}
+                  >
+                    <MathText text={item.text} className="small" />
+                  </NodeLine>
+                ))}
+              </ul>
+            </Section>
+          )}
+          {evidence.state === 'ready' && evidence.data.reviews.length > 0 && (
+            <Section title="What reviewers said of similar statements">
+              <ul className="rows">
+                {evidence.data.reviews.map((item, i) => (
+                  <NodeLine
+                    key={`${item.id}-${i}`}
+                    node={item}
+                    lead={<span className="muted">{VERDICT[item.verdict ?? ''] ?? item.verdict}</span>}
+                  >
+                    <MathText text={item.text} className="small" />
+                  </NodeLine>
+                ))}
+              </ul>
+            </Section>
+          )}
+          {evidence.state === 'ready' && evidence.data.lemmas.length > 0 && (
+            <Section
+              title="Library lemmas that proofs of similar claims cited"
+              aside={<span className="muted">from {evidence.data.lemmas[0].of} proved neighbours</span>}
+            >
+              <ul className="lemmas">
+                {evidence.data.lemmas.map((l) => (
+                  <li key={l.name} title={`cited by ${l.proofs} of ${l.of} proofs of similar claims`}>
+                    <code>{l.name}</code>
+                    <span className="muted">{l.proofs}</span>
+                  </li>
                 ))}
               </ul>
             </Section>

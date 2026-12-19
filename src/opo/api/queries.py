@@ -321,3 +321,25 @@ def triage(
     order = TRIAGE_SORTS.get(sort, TRIAGE_SORTS["likely"])
     items = _dicts(con.execute(f"{base} ORDER BY {order} LIMIT ? OFFSET ?", [limit, offset]))
     return {"total": total, "items": items}
+
+
+def lemmas(
+    con: duckdb.DuckDBPyConnection, proved: list[tuple[str, float]], limit: int = 15
+) -> list[dict[str, Any]]:
+    """Library lemmas cited by the accepted proofs of some nodes, most supported first.
+
+    ``proved`` pairs each node with its similarity to the node being asked about; a lemma's weight is the
+    summed similarity of the proofs that cite it.
+    """
+    if not proved:
+        return []
+    weight = dict(proved)
+    marks = ", ".join("?" for _ in weight)
+    rows = con.execute(f"SELECT node, name FROM proof_uses WHERE node IN ({marks})", list(weight)).fetchall()
+    score: dict[str, float] = {}
+    count: dict[str, int] = {}
+    for node, name in rows:
+        score[name] = score.get(name, 0.0) + weight[node]
+        count[name] = count.get(name, 0) + 1
+    best = sorted(score, key=lambda name: (-score[name], name))[:limit]
+    return [{"name": name, "proofs": count[name], "of": len(weight)} for name in best]

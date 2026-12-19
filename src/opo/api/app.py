@@ -11,6 +11,7 @@ from opo.api import queries
 from opo.api.forecasts import ForecastStore
 from opo.api.search import SearchService, SearchUnavailable
 from opo.config import get_settings
+from opo.retrieval.index import ChunkIndex
 
 app = FastAPI(title="Open-problem oracle", version=__version__)
 app.add_middleware(
@@ -53,6 +54,19 @@ def _search_service() -> SearchService:
 
 def get_search() -> SearchService:
     return _search_service()
+
+
+@lru_cache(maxsize=1)
+def _index_reader() -> ChunkIndex | None:
+    s = get_settings()
+    return ChunkIndex.reader(s.index_dir, s.embedder_model)
+
+
+def get_index() -> ChunkIndex | None:
+    return _index_reader()
+
+
+EVIDENCE_TEXT = 700
 
 
 def _with_facts(items: list[dict], con: duckdb.DuckDBPyConnection, store: ForecastStore) -> list[dict]:
@@ -176,6 +190,37 @@ def node_similar(
     if near is None:
         raise HTTPException(404, "Similar claims have not been linked yet: run `opo neighbours`.")
     return {"node": node_id, "items": _with_facts(near, con, store)}
+
+
+@app.get("/api/nodes/{node_id:path}/evidence")
+def node_evidence(
+    node_id: str,
+    con: duckdb.DuckDBPyConnection = Depends(get_con),
+    store: ForecastStore = Depends(get_store),
+    index: ChunkIndex | None = Depends(get_index),
+) -> dict:
+    """What the record holds about claims like this one: lemmas their proofs cited, how they were
+    reduced, and what reviewers said of them. Read from stored vectors; no model runs."""
+    near = store.similar(node_id, 32) or []
+    facts = queries.brief(con, [n["id"] for n in near])
+    proved = [(n["id"], n["similarity"]) for n in near if (facts.get(n["id"]) or {}).get("solved_at")]
+    out: dict = {"node": node_id, "lemmas": queries.lemmas(con, proved), "strategies": [], "reviews": []}
+    own = index.vectors([f"claim:{node_id}"]).get(f"claim:{node_id}") if index is not None else None
+    if own is None:
+        return out
+    root = (queries.brief(con, [node_id]).get(node_id) or {}).get("root")
+    for kind, key in (("strategy", "strategies"), ("review", "reviews")):
+        items = [
+            {
+                "id": hit.node,
+                "similarity": hit.score,
+                "text": hit.text[:EVIDENCE_TEXT] + ("…" if len(hit.text) > EVIDENCE_TEXT else ""),
+                **{k: v for k, v in hit.meta.items() if k in ("verdict", "reviewer", "hypotheses")},
+            }
+            for hit in index.search_dense(own, 6, kinds=[kind], exclude_root=root)
+        ]
+        out[key] = _with_facts(items, con, store)
+    return out
 
 
 @app.get("/api/nodes/{node_id:path}/events")

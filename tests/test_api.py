@@ -291,3 +291,80 @@ def test_a_half_written_scoreboard_does_not_blank_the_board(forecasts, tmp_path)
     os.utime(board, (board.stat().st_atime, board.stat().st_mtime + 10))
     assert kept.board()["systems_named"]["atlas-3"] == "Atlas-3"
     assert kept.node("A.a") is not None
+
+
+def test_evidence_from_similar_claims(client, world, tmp_path):
+    from datetime import UTC, datetime
+
+    import numpy as np
+
+    from opo.api.app import get_index, get_store
+    from opo.api.forecasts import ForecastStore
+    from opo.models.embedder import HashEmbedder
+    from opo.predict.neighbours import Graph
+    from opo.retrieval.chunks import Chunk
+    from opo.retrieval.index import ChunkIndex
+
+    app.dependency_overrides[get_store] = lambda: ForecastStore(tmp_path)
+    app.dependency_overrides[get_index] = lambda: None
+    empty = client.get("/api/nodes/A.a/evidence").json()
+    assert empty == {"node": "A.a", "lemmas": [], "strategies": [], "reviews": []}
+
+    Graph(
+        nodes=np.array(["A.a", "mo-1", "mo-2"]),
+        index=np.array([[1, 2], [0, 2], [0, 1]], dtype=np.int32),
+        similarity=np.array([[0.9, 0.7], [0.9, 0.6], [0.7, 0.6]], dtype=np.float32),
+    ).save(tmp_path / "neighbours.npz")
+    world.con.execute("DELETE FROM proof_uses")
+    world.con.execute(
+        "INSERT INTO proof_uses VALUES "
+        "('mo-1', 'Nat.Prime.two_le'), ('mo-1', 'Finset.sum_comm'), ('mo-2', 'Nat.zero_le')"
+    )
+
+    def chunk(cid, kind, node, root, text, meta):
+        return Chunk(cid, kind, node, root, text, datetime(2026, 12, 1, tzinfo=UTC), meta)
+
+    embedder = HashEmbedder(128)
+    ChunkIndex(tmp_path / "index", embedder).sync(
+        [
+            chunk("claim:A.a", "claim", "A.a", "A.a", "∀ n : ℕ, Nat.Prime n → 2 ≤ n", {}),
+            chunk(
+                "strategy:A.a.R1",
+                "strategy",
+                "A.a",
+                "A.a",
+                "Split on parity of the prime n.",
+                {"hypotheses": 2},
+            ),
+            chunk(
+                "strategy:mo-1.R1",
+                "strategy",
+                "mo-1",
+                "mo-1",
+                "Bound the prime n from below by 2.",
+                {"hypotheses": 3},
+            ),
+            chunk(
+                "review:maintainer:flagged:mo-1",
+                "review",
+                "mo-1",
+                "mo-1",
+                "Only primes n ≥ 2 are covered.",
+                {"verdict": "flagged", "reviewer": "maintainer"},
+            ),
+        ]
+    )
+    app.dependency_overrides[get_index] = lambda: ChunkIndex.reader(tmp_path / "index", embedder.name)
+    r = client.get("/api/nodes/A.a/evidence").json()
+    # mo-1 is proved and close, mo-2 is open: only mo-1's proof counts.
+    assert [(x["name"], x["proofs"], x["of"]) for x in r["lemmas"]] == [
+        ("Finset.sum_comm", 1, 1),
+        ("Nat.Prime.two_le", 1, 1),
+    ]
+    # The node's own tree is left out of what it is compared with.
+    assert [(s["id"], s["hypotheses"]) for s in r["strategies"]] == [("mo-1", 3)]
+    assert "Bound the prime" in r["strategies"][0]["text"] and r["strategies"][0]["solved_at"] is not None
+    assert [(v["id"], v["verdict"], v["reviewer"]) for v in r["reviews"]] == [
+        ("mo-1", "flagged", "maintainer")
+    ]
+    assert ChunkIndex.reader(tmp_path / "nowhere", embedder.name) is None

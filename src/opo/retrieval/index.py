@@ -69,7 +69,27 @@ def keyword_query(text: str, limit: int = 64) -> str:
     return " ".join(list(seen)[:limit])
 
 
+@dataclass(frozen=True)
+class _Stored:
+    """Stands in for the embedding model when an index is only read by vectors it already holds."""
+
+    name: str
+    dim: int
+
+
 class ChunkIndex:
+    @classmethod
+    def reader(cls, root: Path, embedder_name: str) -> "ChunkIndex | None":
+        """Open an existing index without loading its embedding model; nothing if it was never built."""
+        path = index_folder(root, embedder_name)
+        if not path.exists():
+            return None
+        db = lancedb.connect(str(path))
+        if TABLE not in db.table_names():
+            return None
+        dim = db.open_table(TABLE).schema.field("vector").type.list_size
+        return cls(root, _Stored(embedder_name, dim))
+
     def __init__(self, root: Path, embedder: Embedder) -> None:
         self.embedder = embedder
         self.path = index_folder(root, embedder.name)
