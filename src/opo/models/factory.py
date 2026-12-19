@@ -18,6 +18,7 @@ def make_embedder(settings: Settings, model: str | None = None) -> Embedder:
             document_prefix=settings.embedder_document_prefix,
             max_tokens=settings.embedder_max_tokens,
             batch_size=settings.embedder_batch_size,
+            adapter=settings.embedder_adapter or None,
         )
     )
 

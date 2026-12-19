@@ -130,6 +130,14 @@ questions and for 61% after rereading (among the first ten: 65% and 73%); a rere
 two seconds on one GPU. The reranker is the size that fits beside the embedder on a 32 GB card; in a
 smaller trial a model twice its size was level on this task and somewhat better at finding reduction
 steps.
+The embedding model can be fitted to this corpus (``opo tune``): a small low-rank adapter trained on
+questions answered before a cut-off day, with the other answers in each batch as the ones to tell apart.
+Scored on questions from after the cut-off against a sample of 11,000 claims, twelve minutes of training
+on 8,000 pairs moved "find the steps this claim reduces to" from 51% to 88% of answers among the first
+ten (first result right: 36% to 64%), and "find the formal statement" from 83% to 91% (63% to 75%). A
+tuned model gets its own index beside the untuned one (set ``OPO_EMBEDDER_ADAPTER`` and run
+``opo index``), and ``opo evaluate`` refuses an adapter trained on the questions it would be scored on.
+
 A query's embedding can also be corrected by a small learned map, fitted by ridge regression on earlier
 questions whose answers are known (``opo adapt``): documents keep their vectors, so nothing is embedded
 again. On later questions it helped a little everywhere (reduction steps among the first ten: 33% to
@@ -205,6 +213,7 @@ without the index, with less evidence):
     uv run opo index --kinds claim       # embeddings and keyword index
     uv run opo neighbours                # nearest claims of every claim
     uv run opo forecast                  # replay, today's forecast, scoreboard
+    uv run opo tune --cutoff 2026-12-10  # optional: fit the embedder to the corpus (then re-index)
     uv run opo adapt --cutoff 2026-12-10 # optional: fit the query maps on earlier questions
     uv run opo evaluate                  # retrieval scores on later questions
 

@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     embedder_document_prefix: str = ""
     embedder_max_tokens: int = 768
     embedder_batch_size: int = 16
+    # Folder of an adapter made by `opo tune`; empty uses the embedding model as published.
+    embedder_adapter: str = ""
     reranker_model: str = "Qwen/Qwen3-Reranker-4B"
     # Systems whose own chance of delivering a proof is shown beside the overall forecast, as a
     # comma-separated list of names the way submitters write them. Empty shows the overall forecast only.

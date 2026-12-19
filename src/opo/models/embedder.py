@@ -8,6 +8,7 @@ import hashlib
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
 import numpy as np
@@ -66,6 +67,8 @@ class EmbedderSpec:
     dtype: str = "float16"
     max_tokens: int = 1024
     batch_size: int = 16
+    # Folder of a low-rank adapter fitted to this corpus (see ``opo tune``); merged into the model on load.
+    adapter: str | None = None
 
 
 class SentenceEmbedder:
@@ -81,6 +84,13 @@ class SentenceEmbedder:
         self._model = SentenceTransformer(
             spec.model, model_kwargs={"torch_dtype": getattr(torch, spec.dtype)}, device=device, **kwargs
         )
+        if spec.adapter:
+            from peft import PeftModel
+
+            # A tuned model gets its own name, and so its own index beside the untuned one.
+            self.name = f"{spec.model}+{Path(spec.adapter).name}"
+            core = PeftModel.from_pretrained(self._model[0].auto_model, spec.adapter)
+            self._model[0].auto_model = core.merge_and_unload()
         self._model.max_seq_length = spec.max_tokens
         self.dim = int(self._model.get_sentence_embedding_dimension())
 

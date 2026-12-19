@@ -316,6 +316,16 @@ def evaluate(
     from opo.store.warehouse import Warehouse
 
     s = get_settings()
+    if s.embedder_adapter:
+        from opo.retrieval.tune import read_notes
+
+        trained_to = read_notes(s.embedder_adapter).get("cutoff")
+        if not trained_to or trained_to > cutoff:
+            typer.echo(
+                f"the embedder's adapter was trained on questions up to {trained_to}; "
+                f"it cannot be scored at {cutoff}"
+            )
+            raise typer.Exit(1)
     model = make_embedder(s, embedder)
     ix = ChunkIndex(s.index_dir, model)
     day = datetime.fromisoformat(cutoff).replace(tzinfo=UTC)
@@ -376,6 +386,54 @@ def adapt(
     adapter.notes.update({"cutoff": cutoff, "ridge": ridge, "embedder": model.name})
     adapter.save(ix.path)
     typer.echo(json.dumps({"maps": sorted(adapter.maps), **adapter.notes}))
+
+
+@app.command()
+def tune(
+    cutoff: str | None = typer.Option(
+        None, help="Train on questions answered before this day; default: all."
+    ),
+    pairs: int = typer.Option(8000, help="Question-answer pairs to train on."),
+    name: str = typer.Option("embedder-adapter", help="Folder name of the adapter under the models folder."),
+) -> None:
+    """Fit the embedding model to this corpus with a small adapter, from questions with known answers.
+
+    Afterwards set OPO_EMBEDDER_ADAPTER to the printed folder and run `opo index`: the tuned model gets
+    its own index beside the untuned one.
+    """
+    import os
+    from datetime import UTC, datetime
+
+    # Training otherwise asks the Hub for a compiled kernel; the built-in path gives the same numbers.
+    os.environ.setdefault("USE_HUB_KERNELS", "NO")
+    from opo.models.tasks import RELATIONS
+    from opo.retrieval import tune as tuning
+    from opo.retrieval.evalsets import BUILDERS, sample, split
+    from opo.retrieval.index import ChunkIndex
+    from opo.store.warehouse import Warehouse
+
+    s = get_settings()
+    reader = ChunkIndex.reader(s.index_dir, s.embedder_model)
+    if reader is None:
+        typer.echo("No index of the untuned model to take answer texts from: run `opo index` first.")
+        raise typer.Exit(1)
+    with Warehouse(s.warehouse_path, read_only=True) as w:
+        sets = {relation: build(w) for relation, build in BUILDERS.items()}
+    if cutoff:
+        day = datetime.fromisoformat(cutoff).replace(tzinfo=UTC)
+        sets = {relation: split(questions, day)[0] for relation, questions in sets.items()}
+    sets = {relation: sample(questions, pairs, 1) for relation, questions in sets.items()}
+    texts = reader.texts(sorted({r for questions in sets.values() for q in questions for r in q.relevant}))
+    prompts = {r: s.embedder_query_template.format(instruction=RELATIONS[r].instruction) for r in sets}
+    made = tuning.training_pairs(sets, texts, prompts, limit=pairs)
+
+    def progress(done: int, total: int, loss: float) -> None:
+        if done == total or done % 100 == 0:
+            typer.echo(f"step {done} of {total}, loss {loss:.3f}")
+
+    notes = {"cutoff": cutoff, "model": s.embedder_model}
+    out = tuning.tune(s.embedder_model, made, s.models_dir / name, notes, progress=progress)
+    typer.echo(json.dumps({"adapter": str(out), **tuning.read_notes(out)}))
 
 
 @app.command("neighbours")
