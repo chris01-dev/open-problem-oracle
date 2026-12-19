@@ -117,6 +117,7 @@ export type Forecast = {
   hours_open: number | null
   horizons: { days: number; chance: number; track: Track | null }[]
   systems: { system: string; name: string; share: number; chance: number }[]
+  focus: { names: string[]; share: number; horizons: { days: number; chance: number }[] } | null
 }
 export type NodeFacts = {
   id: string
@@ -158,7 +159,18 @@ export type ScoreSystem = {
   forecast: number
   auc: number
 }
+export type FocusHorizon = {
+  n: number
+  delivered: number
+  forecast: number
+  auc: number
+  calibration_error: number
+  bins: ScoreBin[]
+  days: { landmark: string; n: number; delivered: number; forecast: number }[]
+}
+export type FocusScore = { systems: string[]; names: string[]; horizons: Record<string, FocusHorizon> }
 export type Scoreboard = {
+  focus?: FocusScore | null
   known_until?: string
   made_at?: string
   latest: string | null

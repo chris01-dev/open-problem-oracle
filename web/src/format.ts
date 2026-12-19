@@ -38,11 +38,11 @@ export function duration(fromIso: string, toIso: string): string {
 
 export const count = (n: number) => n.toLocaleString('en-US')
 
-/** A probability as a percentage: one decimal below ten percent, none above, never a false zero. */
+/** A probability as a percentage: one decimal below ten percent, none above, never a false zero or a false certainty. */
 export function percent(p: number): string {
   const v = 100 * p
   if (v > 0 && v < 0.1) return '<0.1%'
-  if (v > 99.9 && v < 100) return '>99.9%'
+  if (v >= 99.5) return '>99%'
   return v < 10 ? `${v.toFixed(1)}%` : `${Math.round(v)}%`
 }
 
@@ -72,4 +72,10 @@ export const OUTCOME_LABEL: Record<string, string> = {
   known: 'Already known',
   step: 'Reduction step',
   warmup: 'Warm-up',
+}
+
+/** "A", "A or B", "A, B or C". */
+export function anyOf(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? ''
+  return `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`
 }

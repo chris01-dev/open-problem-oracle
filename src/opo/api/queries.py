@@ -13,6 +13,7 @@ SORTS = {
     "title": "title, id",
     "steps": "open_steps DESC, id",
     "likely": "chance DESC NULLS LAST, id",
+    "focus": "chance DESC NULLS LAST, id",
 }
 NO_FORECASTS = "(SELECT NULL::VARCHAR AS id, NULL::DOUBLE AS chance WHERE FALSE)"
 STATES = {

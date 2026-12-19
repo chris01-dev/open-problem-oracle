@@ -1,7 +1,7 @@
 import { api, type ScoreHorizon, type Scoreboard as Board } from '../api'
 import { Async, Section } from '../components/Bits'
 import { Gauge } from '../components/Forecast'
-import { count, dateTime, percent, shortDate } from '../format'
+import { anyOf, count, dateTime, percent, shortDate } from '../format'
 import { useLoad } from '../hooks'
 
 const WITHIN: Record<string, string> = { '1': 'Within a day', '3': 'Within 3 days', '7': 'Within 7 days' }
@@ -180,6 +180,48 @@ function Systems({ board, days }: { board: Board; days: number }) {
   )
 }
 
+function Focus({ board }: { board: Board }) {
+  const focus = board.focus
+  if (!focus || Object.keys(focus.horizons).length === 0) return null
+  const top = Math.max(...Object.values(focus.horizons).map((r) => Math.max(r.delivered, r.forecast)))
+  return (
+    <Section title={`Chance that ${anyOf(focus.names)} delivers the proof`} aside={<span className="muted">bars share one scale</span>}>
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Window</th>
+            <th className="num">Forecasts scored</th>
+            <th className="num">Forecast, average</th>
+            <th className="num">Delivered</th>
+            <th>Delivered against forecast</th>
+            <th className="num">Ranked correctly</th>
+            <th className="num">Calibration error</th>
+          </tr>
+        </thead>
+        <tbody>
+          {Object.entries(focus.horizons).map(([h, row]) => (
+            <tr key={h}>
+              <td>{WITHIN[h] ?? `Within ${h} days`}</td>
+              <td className="num">{count(row.n)}</td>
+              <td className="num">{percent(row.forecast)}</td>
+              <td className="num">{percent(row.delivered)}</td>
+              <td>
+                <Gauge
+                  value={row.delivered / top}
+                  mark={row.forecast / top}
+                  label={`delivered ${percent(row.delivered)}, forecast ${percent(row.forecast)}`}
+                />
+              </td>
+              <td className="num">{percent(row.auc)}</td>
+              <td className="num">{(100 * row.calibration_error).toFixed(1)} pts</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Section>
+  )
+}
+
 function Page({ board }: { board: Board }) {
   const longest = Object.keys(board.horizons).at(-1)
   const row = longest ? board.horizons[longest] : null
@@ -212,6 +254,7 @@ function Page({ board }: { board: Board }) {
       <Section title={`By how long the node had been open (${(WITHIN[longest] ?? '').toLowerCase()})`}>
         <Ages row={row} />
       </Section>
+      <Focus board={board} />
       <Section
         title="Which system delivers the proof (within a day)"
         aside={<span className="muted">bars share one scale</span>}

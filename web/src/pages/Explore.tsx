@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api, problemsUrl, type ProblemQuery, type ProblemRow } from '../api'
 import { Async, Meter, OutcomeChip, StateChip } from '../components/Bits'
 import { MathLine, MathText } from '../components/MathText'
-import { ago, count, percent, stateOf } from '../format'
+import { ago, anyOf, count, percent, stateOf } from '../format'
 import { useDebounced, useLoad } from '../hooks'
 
 const PAGE = 30
@@ -21,7 +21,7 @@ const SORTS = [
   ['title', 'Title'],
 ]
 
-function Row({ p }: { p: ProblemRow }) {
+function Row({ p, chanceOf }: { p: ProblemRow; chanceOf?: string }) {
   return (
     <li className="row">
       <div className="row-main">
@@ -43,8 +43,15 @@ function Row({ p }: { p: ProblemRow }) {
       </div>
       <div className="row-side">
         {p.chance !== null && p.chance !== undefined && (
-          <span className="row-chance" title="Chance of an accepted proof within 7 days">
-            <strong>{percent(p.chance)}</strong> in 7 days
+          <span
+            className="row-chance"
+            title={
+              chanceOf
+                ? `Chance that ${chanceOf} delivers an accepted proof within 7 days`
+                : 'Chance of an accepted proof within 7 days'
+            }
+          >
+            <strong>{percent(p.chance)}</strong> in 7 days{chanceOf ? `, by ${chanceOf}` : ''}
           </span>
         )}
         {p.steps > 0 && <Meter done={p.steps - p.open_steps} total={p.steps} label="reduction steps proved" />}
@@ -72,6 +79,10 @@ export default function Explore() {
   const key = problemsUrl(query)
   const list = useLoad(key, (s) => api.problems(query, s))
   const facets = useLoad('facets', (s) => api.facets(s))
+  const board = useLoad('scoreboard', (s) => api.scoreboard(s))
+  const focusNames = board.state === 'ready' ? (board.data.focus?.names ?? []) : []
+  const sorts = focusNames.length ? [...SORTS, ['focus', `Most likely by ${anyOf(focusNames)}`]] : SORTS
+  const byFocus = params.get('sort') === 'focus' && focusNames.length > 0
 
   // Keep the address bar in step with the search box without adding a history entry per keystroke.
   useEffect(() => {
@@ -135,7 +146,7 @@ export default function Explore() {
             ))}
         </select>
         <select value={params.get('sort') ?? 'recent'} onChange={(e) => set('sort', e.target.value)} aria-label="Sort">
-          {SORTS.map(([v, label]) => (
+          {sorts.map(([v, label]) => (
             <option key={v} value={v}>
               {label}
             </option>
@@ -152,7 +163,7 @@ export default function Explore() {
             </p>
             <ul className="rows">
               {data.items.map((p) => (
-                <Row key={p.id} p={p} />
+                <Row key={p.id} p={p} chanceOf={byFocus ? anyOf(focusNames) : undefined} />
               ))}
             </ul>
             {data.total > PAGE && (

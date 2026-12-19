@@ -4,7 +4,7 @@ import pandas as pd
 from opo.predict import solvers
 from opo.predict.forecaster import ForecastConfig
 from opo.predict.ledger import SHARE
-from opo.predict.pipeline import attach_systems, forecast_day, scoreboard
+from opo.predict.pipeline import attach_systems, forecast_day, score_group, scoreboard
 from opo.store import asof
 from opo.store.warehouse import Warehouse
 
@@ -103,3 +103,24 @@ def test_read_only_warehouse_gets_session_views(tmp_path):
         assert (
             w.con.execute("SELECT count(*) FROM nodes_asof('2026-12-01'::TIMESTAMPTZ)").fetchall()[0][0] == 0
         )
+
+
+def test_focus_group_is_scored_on_its_own_deliveries():
+    frame, record = world()
+    frame = attach_systems(frame, record)
+    days = sorted(frame["landmark"].unique())
+    made = pd.concat(
+        [m for d in days if (m := forecast_day(frame, record, pd.Timestamp(d), CFG)) is not None]
+    )
+    known_until = made["landmark"].max() + pd.Timedelta(hours=1)
+    lead = solvers.resolve(["atlas"], record.columns)
+    assert len(lead) == 1
+    one = score_group(made, record, known_until, lead)
+    both = score_group(made, record, known_until, record.roster[:2])
+    assert one["names"] == ["Atlas-3"] and set(one["horizons"]) == {"1", "3"}
+    row, wide = one["horizons"]["1"], both["horizons"]["1"]
+    # One system delivers about half of what the two deliver together, and is forecast accordingly.
+    assert 0.35 < row["delivered"] / wide["delivered"] < 0.65
+    assert abs(row["forecast"] - row["delivered"]) < 0.04 and row["auc"] > 0.75
+    assert sum(b["n"] for b in row["bins"]) == row["n"] == sum(d["n"] for d in row["days"])
+    assert score_group(made, record, known_until, ["nobody"])["horizons"] == {}

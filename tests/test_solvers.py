@@ -11,6 +11,7 @@ from opo.predict.solvers import (
     canonical,
     delivered_by,
     merge_short_names,
+    resolve,
     system_features,
 )
 
@@ -141,3 +142,13 @@ def test_share_model_falls_back_to_recent_shares():
     shares = model.shares(rows)
     assert model.model is None and np.allclose(shares.sum(axis=1), 1.0)
     assert shares["atlas"].iloc[0] > shares["nova"].iloc[0] > shares[OTHER].iloc[0] == 0
+
+
+def test_resolve_finds_roster_keys_from_loose_names():
+    keys = ["acme-atlas-3", "acme-nova-2-5", "nova-2", "unrecorded", "other"]
+    assert resolve(["Nova 2.5", "atlas"], keys) == ["acme-atlas-3", "acme-nova-2-5"]
+    # Words must be next to each other and in order; the first key in roster order wins.
+    assert resolve(["nova"], keys) == ["acme-nova-2-5"]
+    assert resolve(["nova-2"], keys) == ["acme-nova-2-5"]
+    assert resolve(["2 nova", "zeta", "  "], keys) == []
+    assert resolve([], keys) == []

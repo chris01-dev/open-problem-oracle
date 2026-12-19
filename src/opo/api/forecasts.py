@@ -62,13 +62,28 @@ class ForecastStore:
         self._refresh()
         return self._board
 
-    def chances(self) -> pd.DataFrame | None:
-        """Node id and seven-day chance of everything forecast in the latest run."""
+    def focus_columns(self) -> list[str]:
+        """Share columns of the focus systems, as the latest scoreboard resolved their names."""
+        self._refresh()
+        group = ((self._board or {}).get("focus") or {}).get("systems") or []
+        if self._frame is None:
+            return []
+        return [f"{SHARE}{g}" for g in group if f"{SHARE}{g}" in self._frame.columns]
+
+    def chances(self, focus: bool = False) -> pd.DataFrame | None:
+        """Node id and seven-day chance of everything forecast in the latest run.
+
+        With ``focus`` the chance is that of one of the focus systems delivering the proof.
+        """
         self._refresh()
         if self._frame is None:
             return None
         column = f"p_{HORIZONS[-1]}d"
-        return self._frame[[column]].rename(columns={column: "chance"}).reset_index()
+        out = self._frame[[column]].rename(columns={column: "chance"})
+        columns = self.focus_columns() if focus else []
+        if columns:
+            out = out.assign(chance=out["chance"] * self._frame[columns].fillna(0).sum(axis=1))
+        return out.reset_index()
 
     def _track(self, horizon: int, chance: float) -> dict[str, Any] | None:
         row = ((self._board or {}).get("horizons") or {}).get(str(horizon))
@@ -102,6 +117,15 @@ class ForecastStore:
             if column.startswith(SHARE) and float(row[column]) > 0
         ]
         systems.sort(key=lambda s: -s["share"])
+        focus = None
+        columns = self.focus_columns()
+        if columns:
+            share = float(sum(float(row[c]) for c in columns if not pd.isna(row[c])))
+            focus = {
+                "names": ((self._board or {}).get("focus") or {}).get("names") or [],
+                "share": share,
+                "horizons": [{"days": h["days"], "chance": h["chance"] * share} for h in horizons],
+            }
         hours = row.get("hours_open")
         return {
             **self._meta,
@@ -109,6 +133,7 @@ class ForecastStore:
             "hours_open": None if hours is None or pd.isna(hours) else float(hours),
             "horizons": horizons,
             "systems": systems[:SYSTEMS_SHOWN],
+            "focus": focus,
         }
 
     def similar(self, node_id: str, limit: int = 8) -> list[dict[str, Any]] | None:

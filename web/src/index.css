@@ -829,3 +829,12 @@ summary:focus-visible {
   opacity: 0.45;
   cursor: default;
 }
+
+.forecast-focus {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--soft);
+}

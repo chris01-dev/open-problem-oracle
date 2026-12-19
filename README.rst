@@ -36,6 +36,11 @@ The solve forecast is a daily rate compounded over the days ahead (``opo.predict
   code. The split describes delivery under the present deployment of each system, not what a system could
   do if pointed at a node: failed attempts leave no public trace.
 
+To follow particular systems, name them in ``OPO_FOCUS_SYSTEMS`` (comma-separated, spelled the way
+submitters spell them; a local setting, never part of the code). Every forecast then also shows the
+chance that one of them delivers the proof, the problem list can be sorted by it, and the accuracy page
+scores it separately.
+
 ``opo forecast`` replays every past day as it would have been forecast that morning, records today's
 forecast in a hash-chained ledger and writes the scoreboard. On the first 23 days of the record
 (about a million scored forecasts):

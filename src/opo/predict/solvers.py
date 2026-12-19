@@ -54,6 +54,26 @@ def merge_short_names(counts: pd.Series) -> dict[str, str]:
     return out
 
 
+def resolve(names: list[str], keys: list[str]) -> list[str]:
+    """Roster keys meant by loosely typed system names, in roster order.
+
+    A name matches a key when its words appear in the key in the same order and next to each other, so
+    ``nova 2.5`` finds ``acme-nova-2-5``. A name that matches several keys takes the first, which is the
+    one with the most proofs. Names that match nothing are dropped.
+    """
+    found = []
+    for name in names:
+        want = (canonical(name) or "").split("-")
+        if want == [""]:
+            continue
+        for key in keys:
+            have = key.split("-")
+            if any(have[i : i + len(want)] == want for i in range(len(have) - len(want) + 1)):
+                found.append(key)
+                break
+    return [k for k in keys if k in set(found)]
+
+
 @dataclass
 class SolverRecord:
     """Who solved what and who had work open, with system names already grouped."""

@@ -368,12 +368,19 @@ def forecast(
         typer.echo(f"day {done} of {total}")
 
     with Warehouse(s.warehouse_path, read_only=True) as w:
-        board = run(w, s.forecasts_dir, refresh=refresh, progress=progress)
+        board = run(w, s.forecasts_dir, refresh=refresh, progress=progress, focus=s.focus)
     brief = {
         "latest": board.get("latest"),
         "live_days": board.get("live_days"),
         "replayed_days": board.get("replayed_days"),
         "ledger_problems": board.get("ledger_problems"),
+        "focus": {
+            "names": (board.get("focus") or {}).get("names"),
+            **{
+                h: {k: round(v, 4) for k, v in row.items() if isinstance(v, int | float)}
+                for h, row in ((board.get("focus") or {}).get("horizons") or {}).items()
+            },
+        },
         "horizons": {
             h: {k: round(v, 4) for k, v in row.items() if isinstance(v, int | float)}
             for h, row in board.get("horizons", {}).items()

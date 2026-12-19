@@ -121,6 +121,50 @@ def _summary(y: np.ndarray, p: np.ndarray) -> dict:
     }
 
 
+def score_group(
+    forecasts: pd.DataFrame, record: solvers.SolverRecord, known_until: datetime, group: list[str]
+) -> dict:
+    """How well the chance that one of ``group`` delivers the proof has matched what happened."""
+    known_until = pd.Timestamp(known_until)
+    solved = record.solved.drop_duplicates("id").set_index("id")
+    when, who = forecasts["id"].map(solved["solved_at"]), forecasts["id"].map(solved["system"])
+    columns = [f"{SHARE}{system}" for system in group if f"{SHARE}{system}" in forecasts]
+    out: dict = {"systems": group, "names": [record.names.get(g, g) for g in group], "horizons": {}}
+    if not columns:
+        return out
+    share = forecasts[columns].fillna(0).sum(axis=1).to_numpy(dtype=float)
+    for h in HORIZONS:
+        end = forecasts["landmark"] + h * DAY
+        done = (end <= known_until).to_numpy()
+        if f"p_{h}d" not in forecasts or done.sum() < MIN_SCORED:
+            continue
+        part = forecasts[done]
+        fell = ((when[done] > part["landmark"]) & (when[done] <= end[done])).fillna(False).to_numpy()
+        y = (fell & who[done].isin(group).to_numpy()).astype(int)
+        p = part[f"p_{h}d"].to_numpy(dtype=float) * share[done]
+        if y.min() == y.max():
+            continue
+        days = [
+            {
+                "landmark": landmark.isoformat(),
+                "n": len(idx),
+                "delivered": float(y[idx].mean()),
+                "forecast": float(p[idx].mean()),
+            }
+            for landmark, idx in part.groupby("landmark").indices.items()
+        ]
+        out["horizons"][str(h)] = {
+            "n": len(y),
+            "delivered": float(y.mean()),
+            "forecast": float(p.mean()),
+            "auc": float(ev.scores(y, p)["auc"]),
+            "calibration_error": float(ev.calibration_error(y, p)),
+            "bins": _bins(y, p),
+            "days": days,
+        }
+    return out
+
+
 def scoreboard(forecasts: pd.DataFrame, record: solvers.SolverRecord, known_until: datetime) -> dict:
     """Everything the scoreboard page shows, from recorded forecasts whose windows have closed."""
     known_until = pd.Timestamp(known_until)
@@ -186,7 +230,12 @@ def scoreboard(forecasts: pd.DataFrame, record: solvers.SolverRecord, known_unti
 
 
 def run(
-    w: Warehouse, folder: Path, config: ForecastConfig | None = None, refresh: bool = False, progress=None
+    w: Warehouse,
+    folder: Path,
+    config: ForecastConfig | None = None,
+    refresh: bool = False,
+    progress=None,
+    focus: list[str] | None = None,
 ) -> dict:
     """Replay the past, record today, score what has closed. Returns the scoreboard."""
     config = config or ForecastConfig()
@@ -233,5 +282,7 @@ def run(
     board["systems_named"] = {key: record.names.get(key, key) for key in record.columns}
     board["latest"] = newest.isoformat() if newest is not None else None
     board["neighbour_evidence"] = graph_path.exists()
+    group = solvers.resolve(focus or [], record.columns)
+    board["focus"] = score_group(forecasts, record, end, group) if group and not forecasts.empty else None
     (folder / "scoreboard.json").write_text(json.dumps(board, indent=1), encoding="utf-8")
     return board

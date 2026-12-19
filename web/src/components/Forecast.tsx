@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import type { Forecast, SourceRecord, Track } from '../api'
-import { count, percent, shortDate } from '../format'
+import { anyOf, count, percent, shortDate } from '../format'
 
 /** A bar for what happened with a mark for what was forecast, on a shared 0 to 100% track. */
 export function Gauge({ value, mark, label }: { value: number; mark?: number; label: string }) {
@@ -86,6 +86,18 @@ export function ForecastCard({
           </div>
         ))}
       </dl>
+      {forecast.focus && forecast.focus.horizons.length > 0 && (
+        <div className="forecast-focus">
+          <p>
+            <strong>{percent(forecast.focus.horizons[forecast.focus.horizons.length - 1].chance)}</strong> chance
+            that {anyOf(forecast.focus.names)} delivers it within {main.days} days
+          </p>
+          <Gauge
+            value={forecast.focus.share}
+            label={`${anyOf(forecast.focus.names)}: ${percent(forecast.focus.share)} of the chance`}
+          />
+        </div>
+      )}
       {forecast.systems.length > 0 && (
         <>
           <h3>Most likely to deliver it</h3>

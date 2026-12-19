@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     embedder_max_tokens: int = 768
     embedder_batch_size: int = 16
     reranker_model: str = "Qwen/Qwen3-Reranker-4B"
+    # Systems whose own chance of delivering a proof is shown beside the overall forecast, as a
+    # comma-separated list of names the way submitters write them. Empty shows the overall forecast only.
+    focus_systems: str = ""
     reranker_max_tokens: int = 1024
     reranker_batch_size: int = 8
 
@@ -69,6 +72,10 @@ class Settings(BaseSettings):
     @property
     def index_dir(self) -> Path:
         return self.data_dir / "index"
+
+    @property
+    def focus(self) -> list[str]:
+        return [name.strip() for name in self.focus_systems.split(",") if name.strip()]
 
     @property
     def forecasts_dir(self) -> Path:

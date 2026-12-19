@@ -124,6 +124,7 @@ def forecasts(tmp_path, client):
     board = {
         "horizons": {"7": {"bins": [{"low": 0.1, "high": 0.2, "n": 500, "forecast": 0.14, "solved": 0.16}]}},
         "systems_named": {"atlas-3": "Atlas-3", "other": "another system"},
+        "focus": {"systems": ["atlas-3"], "names": ["Atlas-3"], "horizons": {}},
     }
     (tmp_path / "scoreboard.json").write_text(json.dumps(board), encoding="utf-8")
     app.dependency_overrides[get_store] = lambda: ForecastStore(tmp_path)
@@ -255,3 +256,17 @@ def test_search_says_when_the_index_is_missing(client, tmp_path):
     app.dependency_overrides[get_search] = lambda: SearchService(settings)
     r = client.get("/api/search", params={"q": "sum of two primes"})
     assert r.status_code == 503 and "opo index" in r.json()["detail"]
+
+
+def test_focus_systems_get_their_own_chance(forecasts):
+    r = forecasts.get("/api/forecasts/A.a").json()
+    assert r["focus"]["names"] == ["Atlas-3"] and r["focus"]["share"] == 0.75
+    assert [(h["days"], round(h["chance"], 4)) for h in r["focus"]["horizons"]] == [
+        (1, 0.015),
+        (3, 0.0375),
+        (7, 0.09),
+    ]
+    items = forecasts.get("/api/problems", params={"sort": "focus"}).json()["items"]
+    assert items[0]["id"] == "A.a" and abs(items[0]["chance"] - 0.09) < 1e-9
+    # Sorted the ordinary way the chance is that of any system.
+    assert forecasts.get("/api/problems", params={"sort": "likely"}).json()["items"][0]["chance"] == 0.12
