@@ -124,3 +124,22 @@ def test_focus_group_is_scored_on_its_own_deliveries():
     assert abs(row["forecast"] - row["delivered"]) < 0.04 and row["auc"] > 0.75
     assert sum(b["n"] for b in row["bins"]) == row["n"] == sum(d["n"] for d in row["days"])
     assert score_group(made, record, known_until, ["nobody"])["horizons"] == {}
+
+
+def test_run_end_to_end_on_a_small_warehouse(world, tmp_path):
+    """The whole run must hold up on a record of a few nodes and days, as on a first install."""
+    import json
+
+    from opo.predict.ledger import Ledger
+    from opo.predict.pipeline import run
+
+    config = ForecastConfig(trees=5, leaves=4, min_leaf=1, min_train_days=1)
+    board = run(world, tmp_path, config, focus=["atlas", "nobody"])
+    assert set(board) >= {"horizons", "systems", "profiles", "focus", "latest", "live_days", "replayed_days"}
+    assert board["ledger_problems"] == [] and board["neighbour_evidence"] is False
+    assert json.loads((tmp_path / "scoreboard.json").read_text(encoding="utf-8"))["latest"] == board["latest"]
+    assert not (tmp_path / "scoreboard.json.partial").exists()
+    assert (tmp_path / "rows.parquet").exists()
+    # A second run records nothing twice and leaves the live ledger intact.
+    again = run(world, tmp_path, config)
+    assert again["live_days"] == board["live_days"] and Ledger(tmp_path / "live").verify() == []

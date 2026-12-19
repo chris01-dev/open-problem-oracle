@@ -171,3 +171,12 @@ def test_small_groups_are_corrected_from_several_days():
         forgetful.forecast(today)["p_7d"],
         HazardForecaster(forgetful.config).fit_with_level(known).forecast(today)["p_7d"],
     )
+
+
+def test_too_few_rows_fall_back_to_the_plain_rate():
+    frame = record(days=2, per_day=40)
+    f = HazardForecaster(CFG).fit(frame)
+    assert f.model is None
+    made = f.forecast(frame.head(10))
+    rate = (frame["solved_1d"].sum() + 0.5) / (len(frame) + 1.0)
+    assert np.allclose(made["p_1d"], rate) and (made["p_7d"] > made["p_1d"]).all()

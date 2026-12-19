@@ -36,6 +36,7 @@ DAY = pd.Timedelta(days=1)
 LABEL = "solved_1d"
 EPS = 1e-6
 OLD = "|old|"
+MIN_ROWS = 200
 # Features that move with the clock when a node is imagined some days older.
 AGE_FEATURES = ("hours_with_target", "hours_since_event")
 ZERO_WHEN_OLDER = ("pulls_last_day",)
@@ -77,12 +78,19 @@ class HazardForecaster:
     shifts: dict[int, float] = field(default_factory=dict)
     ratios: list[dict[str, float]] = field(default_factory=list)
     residuals: pd.DataFrame | None = None
+    rate: float = 0.0
 
     def fit(self, rows: pd.DataFrame) -> "HazardForecaster":
         """Fit on rows whose one-day outcome is settled."""
         cfg = self.config
         rows = rows[rows[LABEL].notna()]
         self.columns = feature_columns(rows)
+        outcomes = rows[LABEL].astype(int)
+        # Too little to learn from, as on the first days of a record: every node gets the plain rate.
+        self.rate = float((outcomes.sum() + 0.5) / (len(outcomes) + 1.0))
+        if len(rows) < MIN_ROWS or outcomes.nunique() < 2:
+            self.model = None
+            return self
         age = (rows["landmark"].max() - rows["landmark"]).dt.total_seconds() / 86400.0
         weights = np.power(0.5, age / cfg.half_life_days).to_numpy()
         self.model = lgb.LGBMClassifier(
@@ -98,7 +106,7 @@ class HazardForecaster:
             verbose=-1,
             n_jobs=8,
         )
-        self.model.fit(rows[self.columns], rows[LABEL].astype(int), sample_weight=weights)
+        self.model.fit(rows[self.columns], outcomes, sample_weight=weights)
         return self
 
     def fit_with_level(
@@ -190,6 +198,8 @@ class HazardForecaster:
 
     def daily(self, rows: pd.DataFrame, days_older: int = 0) -> np.ndarray:
         """Raw chance of falling within a day, each row imagined ``days_older`` days later and still open."""
+        if self.model is None:
+            return np.full(len(rows), np.clip(self.rate, EPS, 1 - EPS))
         x = rows[self.columns]
         if days_older:
             x = x.copy()
