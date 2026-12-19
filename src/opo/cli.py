@@ -332,5 +332,34 @@ def evaluate(
     typer.echo(json.dumps(report, indent=2))
 
 
+@app.command()
+def forecast(
+    refresh: bool = typer.Option(False, help="Rebuild the point-in-time rows even if they are cached."),
+) -> None:
+    """Replay every past day, record today's forecast in the ledger and score what has closed."""
+    from opo.predict.pipeline import run
+    from opo.store.warehouse import Warehouse
+
+    s = get_settings()
+    s.forecasts_dir.mkdir(parents=True, exist_ok=True)
+
+    def progress(done: int, total: int) -> None:
+        typer.echo(f"day {done} of {total}")
+
+    with Warehouse(s.warehouse_path, read_only=True) as w:
+        board = run(w, s.forecasts_dir, refresh=refresh, progress=progress)
+    brief = {
+        "latest": board.get("latest"),
+        "live_days": board.get("live_days"),
+        "replayed_days": board.get("replayed_days"),
+        "ledger_problems": board.get("ledger_problems"),
+        "horizons": {
+            h: {k: round(v, 4) for k, v in row.items() if isinstance(v, int | float)}
+            for h, row in board.get("horizons", {}).items()
+        },
+    }
+    typer.echo(json.dumps(brief, indent=2))
+
+
 if __name__ == "__main__":
     app()

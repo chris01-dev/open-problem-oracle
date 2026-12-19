@@ -71,6 +71,10 @@ class Settings(BaseSettings):
         return self.data_dir / "index"
 
     @property
+    def forecasts_dir(self) -> Path:
+        return self.data_dir / "forecasts"
+
+    @property
     def models_dir(self) -> Path:
         return self.data_dir / "models"
 

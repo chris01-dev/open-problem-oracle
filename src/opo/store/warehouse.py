@@ -50,10 +50,13 @@ def columns(ddl: str) -> list[tuple[str, str]]:
 
 
 class Warehouse:
-    def __init__(self, path: Path | str) -> None:
+    def __init__(self, path: Path | str, read_only: bool = False) -> None:
         self.path = path
-        self.con = duckdb.connect(str(path))
+        self.read_only = read_only
+        self.con = duckdb.connect(str(path), read_only=read_only)
         self.con.execute("SET TimeZone = 'UTC'")
+        if read_only:
+            return
         for name, ddl in {**RAW, **DERIVED}.items():
             self.con.execute(f"CREATE TABLE IF NOT EXISTS {name} ({ddl})")
 

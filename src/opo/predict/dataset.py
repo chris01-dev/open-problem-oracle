@@ -143,4 +143,5 @@ def build(w: Warehouse, times: list[datetime]) -> pd.DataFrame:
 
 
 def feature_columns(frame: pd.DataFrame) -> list[str]:
-    return [c for c in frame.columns if c not in IDENTITY and not c.startswith("solved_")]
+    """Columns the solve model may read: not identity, not outcomes, not the per-system columns."""
+    return [c for c in frame.columns if c not in IDENTITY and not c.startswith(("solved_", "system_"))]

@@ -68,7 +68,11 @@ CREATE OR REPLACE MACRO outcomes_after(t, horizon) AS TABLE
 
 
 def install(w: Warehouse) -> None:
-    w.con.execute(_MACROS)
+    """Define the views. A read-only connection gets them for its own lifetime only."""
+    text = _MACROS
+    if getattr(w, "read_only", False):
+        text = text.replace("CREATE OR REPLACE MACRO", "CREATE OR REPLACE TEMP MACRO")
+    w.con.execute(text)
 
 
 def _stamp(t: datetime | str) -> str:
