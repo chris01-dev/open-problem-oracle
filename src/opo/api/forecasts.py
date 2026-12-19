@@ -42,21 +42,27 @@ class ForecastStore:
         )
         if stamp == self._stamp:
             return
-        self._stamp, self._frame, self._meta, self._board = stamp, None, {}, None
+        frame, meta = None, {}
         for name in ("live", "replay"):
             ledger = Ledger(self.folder / name)
-            entries = ledger.entries()
-            if entries:
-                self._frame = ledger.latest().set_index("id")
-                self._meta = {
-                    "landmark": entries[-1].landmark,
-                    "made_at": entries[-1].made_at,
-                    "live": name == "live",
-                }
-                break
+            try:
+                entries = ledger.entries()
+                if entries:
+                    frame = ledger.latest().set_index("id")
+                    last = entries[-1]
+                    meta = {"landmark": last.landmark, "made_at": last.made_at, "live": name == "live"}
+                    break
+            except (OSError, ValueError):
+                # A run is rewriting this ledger right now; keep what was loaded before and look again.
+                return
         board = self.folder / "scoreboard.json"
+        loaded = None
         if board.exists():
-            self._board = json.loads(board.read_text(encoding="utf-8"))
+            try:
+                loaded = json.loads(board.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return
+        self._stamp, self._frame, self._meta, self._board = stamp, frame, meta, loaded
 
     def board(self) -> dict[str, Any] | None:
         self._refresh()

@@ -169,8 +169,23 @@ export type FocusHorizon = {
   days: { landmark: string; n: number; delivered: number; forecast: number }[]
 }
 export type FocusScore = { systems: string[]; names: string[]; horizons: Record<string, FocusHorizon> }
+export type SystemProfile = {
+  system: string
+  name: string
+  proofs: number
+  last_week: number
+  problems: number
+  steps: number
+  long_open: number
+  after_failures: number
+  reviewed: number
+  new: number
+  known: number
+  misstated: number
+}
 export type Scoreboard = {
   focus?: FocusScore | null
+  profiles?: SystemProfile[]
   known_until?: string
   made_at?: string
   latest: string | null

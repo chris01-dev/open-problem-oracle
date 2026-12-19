@@ -135,6 +135,53 @@ def read_record(w: Warehouse, size: int = 14) -> SolverRecord:
     return build_record(solved, pulls, size)
 
 
+FACTS_SQL = """
+SELECT n.id, n.kind, date_diff('minute', n.target_at, n.solved_at) / 60.0 AS hours_open,
+       (SELECT any_value(outcome) FROM solves s WHERE s.node = n.id) AS outcome,
+       (SELECT count(*) FROM pulls p
+        WHERE p.node = n.id AND p.merged_at IS NULL AND p.closed_at < n.solved_at) AS failed_before
+FROM nodes n WHERE n.solved_at IS NOT NULL
+"""
+LONG_OPEN_HOURS = 168.0
+MANY_FAILURES = 2
+
+
+def profiles(record: SolverRecord, facts: pd.DataFrame, now: pd.Timestamp) -> list[dict]:
+    """What each roster system has delivered so far, from the record alone.
+
+    ``facts`` has one row per solved node: id, kind, hours_open (how long it could be worked on before it
+    fell), outcome (the review's word, if any) and failed_before (pull requests closed unmerged before
+    the solve). The counts describe what a system has done under its deployment; they are not a
+    measurement of what it could do.
+    """
+    frame = record.solved.drop_duplicates("id").merge(facts.drop_duplicates("id"), on="id", how="left")
+    week = frame["solved_at"] > now - 7 * DAY
+    out = []
+    for system in record.columns:
+        mine = frame[frame["system"] == system]
+        if mine.empty:
+            continue
+        problems = mine[mine["kind"] == "problem"]
+        reviewed = problems[problems["outcome"].isin(["open", "known", "misstated"])]
+        out.append(
+            {
+                "system": system,
+                "name": record.names.get(system, system),
+                "proofs": len(mine),
+                "last_week": int(week[mine.index].sum()),
+                "problems": len(problems),
+                "steps": int((mine["kind"] == "step").sum()),
+                "long_open": int((mine["hours_open"] > LONG_OPEN_HOURS).sum()),
+                "after_failures": int((mine["failed_before"] >= MANY_FAILURES).sum()),
+                "reviewed": len(reviewed),
+                "new": int((reviewed["outcome"] == "open").sum()),
+                "known": int((reviewed["outcome"] == "known").sum()),
+                "misstated": int((reviewed["outcome"] == "misstated").sum()),
+            }
+        )
+    return out
+
+
 def _counts(frame: pd.DataFrame, key: str, columns: list[str]) -> pd.DataFrame:
     if frame.empty:
         return pd.DataFrame(columns=columns, dtype=float)

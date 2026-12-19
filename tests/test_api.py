@@ -270,3 +270,24 @@ def test_focus_systems_get_their_own_chance(forecasts):
     assert items[0]["id"] == "A.a" and abs(items[0]["chance"] - 0.09) < 1e-9
     # Sorted the ordinary way the chance is that of any system.
     assert forecasts.get("/api/problems", params={"sort": "likely"}).json()["items"][0]["chance"] == 0.12
+
+
+def test_a_half_written_scoreboard_does_not_blank_the_board(forecasts, tmp_path):
+    import os
+
+    assert forecasts.get("/api/scoreboard").status_code == 200
+    board = tmp_path / "scoreboard.json"
+    good = board.read_text(encoding="utf-8")
+    board.write_text(good[: len(good) // 2], encoding="utf-8")
+    os.utime(board, (board.stat().st_atime, board.stat().st_mtime + 5))
+    from opo.api.app import get_store
+
+    store = app.dependency_overrides[get_store]()
+    assert store.board() is None  # a fresh reader has nothing good to fall back on
+    kept = type(store)(tmp_path)
+    board.write_text(good, encoding="utf-8")
+    assert kept.board()["systems_named"]["atlas-3"] == "Atlas-3"
+    board.write_text("{", encoding="utf-8")
+    os.utime(board, (board.stat().st_atime, board.stat().st_mtime + 10))
+    assert kept.board()["systems_named"]["atlas-3"] == "Atlas-3"
+    assert kept.node("A.a") is not None

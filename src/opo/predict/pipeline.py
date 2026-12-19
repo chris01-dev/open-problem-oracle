@@ -282,7 +282,11 @@ def run(
     board["systems_named"] = {key: record.names.get(key, key) for key in record.columns}
     board["latest"] = newest.isoformat() if newest is not None else None
     board["neighbour_evidence"] = graph_path.exists()
+    board["profiles"] = solvers.profiles(record, w.con.execute(solvers.FACTS_SQL).df(), pd.Timestamp(end))
     group = solvers.resolve(focus or [], record.columns)
     board["focus"] = score_group(forecasts, record, end, group) if group and not forecasts.empty else None
-    (folder / "scoreboard.json").write_text(json.dumps(board, indent=1), encoding="utf-8")
+    # Written beside its final name and moved into place, so a reader never sees half a file.
+    partial = folder / "scoreboard.json.partial"
+    partial.write_text(json.dumps(board, indent=1), encoding="utf-8")
+    partial.replace(folder / "scoreboard.json")
     return board

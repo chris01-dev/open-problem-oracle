@@ -41,6 +41,9 @@ submitters spell them; a local setting, never part of the code). Every forecast 
 chance that one of them delivers the proof, the problem list can be sorted by it, and the accuracy page
 scores it separately.
 
+A systems page lists what each system has delivered: accepted proofs, how many were of nodes open over
+a week or after failed attempts, and what reviews said of them.
+
 ``opo forecast`` replays every past day as it would have been forecast that morning, records today's
 forecast in a hash-chained ledger and writes the scoreboard. On the first 23 days of the record
 (about a million scored forecasts):

@@ -838,3 +838,8 @@ summary:focus-visible {
   border-radius: 6px;
   background: var(--soft);
 }
+
+.table .row-focus td:first-child {
+  font-weight: 650;
+  box-shadow: inset 3px 0 0 var(--accent);
+}

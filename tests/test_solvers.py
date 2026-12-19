@@ -11,6 +11,7 @@ from opo.predict.solvers import (
     canonical,
     delivered_by,
     merge_short_names,
+    profiles,
     resolve,
     system_features,
 )
@@ -152,3 +153,25 @@ def test_resolve_finds_roster_keys_from_loose_names():
     assert resolve(["nova-2"], keys) == ["acme-nova-2-5"]
     assert resolve(["2 nova", "zeta", "  "], keys) == []
     assert resolve([], keys) == []
+
+
+def test_profiles_count_what_each_system_delivered():
+    r = record()
+    facts = pd.DataFrame(
+        {
+            "id": ["a", "b", "c", "d", "e"],
+            "kind": ["problem", "problem", "step", "problem", "problem"],
+            "hours_open": [30.0, 400.0, 5.0, 200.0, 1.0],
+            "outcome": ["open", "misstated", "step", "pending", "known"],
+            "failed_before": [0, 3, 0, 2, 0],
+        }
+    )
+    out = {p["system"]: p for p in profiles(r, facts, ts(4, 12))}
+    lead = out["acme-atlas-3"]
+    assert (lead["proofs"], lead["problems"], lead["steps"]) == (2, 2, 0)
+    assert (lead["long_open"], lead["after_failures"]) == (1, 1)
+    assert (lead["reviewed"], lead["new"], lead["known"], lead["misstated"]) == (2, 1, 0, 1)
+    assert out["nova-2"]["steps"] == 1 and out["nova-2"]["reviewed"] == 0
+    # A pending review is not a review; a solve older than a week is not last week's.
+    assert (out[OTHER]["reviewed"], out[OTHER]["known"], out[OTHER]["long_open"]) == (1, 1, 1)
+    assert lead["last_week"] == 2 and {p["name"] for p in out.values()} >= {"acme-atlas-3", "another system"}
