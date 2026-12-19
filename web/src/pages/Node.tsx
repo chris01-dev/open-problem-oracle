@@ -2,7 +2,7 @@ import { Link, useParams } from 'react-router-dom'
 import { api, type NodeDetail, type Pull, type Reduction, type Review } from '../api'
 import { Async, Lean, Meter, OutcomeChip, Section, StateChip } from '../components/Bits'
 import { ForecastCard } from '../components/Forecast'
-import { MathText } from '../components/MathText'
+import { MathLine, MathText } from '../components/MathText'
 import { NodeLine } from '../components/NodeList'
 import { ReductionTree } from '../components/ReductionTree'
 import { Timeline } from '../components/Timeline'
@@ -138,7 +138,11 @@ function Detail({ node }: { node: NodeDetail }) {
             <span>{tail(node.id, node.root)}</span>
           </p>
         )}
-        <h1>{node.title || (isStep ? `Hypothesis ${node.k} of ${tail(node.reduction ?? '', node.root)}` : node.id)}</h1>
+        <h1>
+          <MathLine
+            text={node.title || (isStep ? `Hypothesis ${node.k} of ${tail(node.reduction ?? '', node.root)}` : node.id)}
+          />
+        </h1>
         <div className="node-chips">
           <StateChip state={stateOf(node)} />
           <OutcomeChip outcome={outcome} />

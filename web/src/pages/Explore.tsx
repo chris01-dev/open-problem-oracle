@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, problemsUrl, type ProblemQuery, type ProblemRow } from '../api'
 import { Async, Meter, OutcomeChip, StateChip } from '../components/Bits'
-import { MathText } from '../components/MathText'
+import { MathLine, MathText } from '../components/MathText'
 import { ago, count, percent, stateOf } from '../format'
 import { useDebounced, useLoad } from '../hooks'
 
@@ -26,7 +26,9 @@ function Row({ p }: { p: ProblemRow }) {
     <li className="row">
       <div className="row-main">
         <div className="row-title">
-          <Link to={`/node/${p.id}`}>{p.title || p.id}</Link>
+          <Link to={`/node/${p.id}`}>
+            <MathLine text={p.title || p.id} />
+          </Link>
           <StateChip state={stateOf(p)} />
           <OutcomeChip outcome={p.outcome} />
         </div>

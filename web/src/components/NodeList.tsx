@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import type { NodeFacts } from '../api'
 import { percent, stateOf, tail } from '../format'
 import { OutcomeChip, StateChip } from './Bits'
+import { MathLine } from './MathText'
 
 /** The name a node goes by in a list: the problem's title, with the step's place in the tree after it. */
 export function nodeName(n: NodeFacts): string {
@@ -16,7 +17,9 @@ export function NodeLine({ node, lead, children }: { node: NodeFacts; lead?: Rea
     <li className="row">
       <div className="row-main">
         <div className="row-title">
-          <Link to={`/node/${node.id}`}>{nodeName(node)}</Link>
+          <Link to={`/node/${node.id}`}>
+            <MathLine text={nodeName(node)} />
+          </Link>
           <StateChip state={stateOf(node)} />
           <OutcomeChip outcome={node.outcome} />
         </div>
