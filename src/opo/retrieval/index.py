@@ -55,6 +55,11 @@ def _slug(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-").lower()
 
 
+def index_folder(root: Path, embedder_name: str) -> Path:
+    """Where the index built with a given embedding model lives."""
+    return root / _slug(embedder_name)
+
+
 def keyword_query(text: str, limit: int = 64) -> str:
     """Query terms for the keyword index: the same tokens as documents, minus ASCII punctuation."""
     terms = [t for t in tokenize(text) if _PLAIN.fullmatch(t)]
@@ -67,7 +72,7 @@ def keyword_query(text: str, limit: int = 64) -> str:
 class ChunkIndex:
     def __init__(self, root: Path, embedder: Embedder) -> None:
         self.embedder = embedder
-        self.path = root / _slug(embedder.name)
+        self.path = index_folder(root, embedder.name)
         self.path.mkdir(parents=True, exist_ok=True)
         self._db = lancedb.connect(str(self.path))
         self._schema = pa.schema(

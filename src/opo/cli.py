@@ -332,6 +332,27 @@ def evaluate(
     typer.echo(json.dumps(report, indent=2))
 
 
+@app.command("neighbours")
+def neighbours_cmd(
+    embedder: str | None = typer.Option(None, help="Embedding model the index was built with."),
+    k: int = typer.Option(32, help="Neighbours kept per claim."),
+) -> None:
+    """Link every formal claim to its most similar claims, for use as evidence in forecasts."""
+    from opo.predict.neighbours import build_graph
+    from opo.predict.pipeline import GRAPH
+    from opo.retrieval.index import index_folder
+
+    s = get_settings()
+    s.forecasts_dir.mkdir(parents=True, exist_ok=True)
+    folder = index_folder(s.index_dir, embedder or s.embedder_model)
+    if not folder.exists():
+        typer.echo(f"No index at {folder}: run `opo index` first.")
+        raise typer.Exit(1)
+    graph = build_graph(folder, k)
+    graph.save(s.forecasts_dir / GRAPH)
+    typer.echo(json.dumps({"claims": len(graph.nodes), "neighbours": int(graph.index.shape[1])}))
+
+
 @app.command()
 def forecast(
     refresh: bool = typer.Option(False, help="Rebuild the point-in-time rows even if they are cached."),

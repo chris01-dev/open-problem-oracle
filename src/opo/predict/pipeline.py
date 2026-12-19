@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from opo.predict import dataset, solvers
+from opo.predict import dataset, neighbours, solvers
 from opo.predict import evaluate as ev
 from opo.predict.forecaster import DAY, ForecastConfig, HazardForecaster
 from opo.predict.ledger import HORIZONS, SHARE, Ledger
@@ -29,6 +29,7 @@ AGES = (
     (336, None, "over 2 weeks"),
 )
 MIN_SCORED = 50
+GRAPH = "neighbours.npz"
 
 
 def all_landmarks(w: Warehouse, end: datetime) -> list[datetime]:
@@ -184,7 +185,14 @@ def run(
     config = config or ForecastConfig()
     end = dataset.data_end(w)
     record = solvers.read_record(w)
-    frame = attach_systems(load_rows(w, folder, refresh), record)
+    frame = load_rows(w, folder, refresh)
+    graph_path = folder / GRAPH
+    if graph_path.exists():
+        graph = neighbours.Graph.load(graph_path)
+        frame = pd.concat(
+            [frame, neighbours.features(graph, neighbours.read_history(w, graph), frame)], axis=1
+        )
+    frame = attach_systems(frame, record)
     days = [pd.Timestamp(d) for d in sorted(frame["landmark"].unique())]
     live, replay_dir = Ledger(folder / "live"), folder / "replay"
     if replay_dir.exists():
@@ -216,5 +224,6 @@ def run(
     board["ledger_problems"] = live.verify()
     board["systems_named"] = {key: record.names.get(key, key) for key in record.columns}
     board["latest"] = newest.isoformat() if newest is not None else None
+    board["neighbour_evidence"] = graph_path.exists()
     (folder / "scoreboard.json").write_text(json.dumps(board, indent=1), encoding="utf-8")
     return board
