@@ -216,5 +216,17 @@ def build(
     typer.echo(json.dumps(report, indent=2))
 
 
+@app.command()
+def quality() -> None:
+    """Report how complete and consistent the warehouse is; exit 1 if a limit is exceeded."""
+    from opo.store.quality import report
+    from opo.store.warehouse import Warehouse
+
+    with Warehouse(get_settings().warehouse_path) as w:
+        result = report(w)
+    typer.echo(json.dumps(result, indent=2, ensure_ascii=False))
+    raise typer.Exit(0 if result["ok"] else 1)
+
+
 if __name__ == "__main__":
     app()

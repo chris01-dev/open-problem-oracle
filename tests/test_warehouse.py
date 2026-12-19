@@ -127,3 +127,19 @@ def test_cited_library_lemmas(world):
         ("A.a.R1.H1", "Nat.Even.pos"),
         ("mo-1", "Nat.Even.pos"),
     ]
+
+
+def test_quality_report(world):
+    from opo.store.quality import report
+
+    r = report(world)
+    assert r["tables"]["problems"] == 3 and r["tables"]["hypotheses"] == 2
+    assert r["nodes"]["step"] == {"total": 2, "with_start": 2, "with_target": 2, "solved": 1}
+    assert r["files"]["reductions"] == {"files": 1, "dated": 1}
+    assert r["checks"]["steps_without_start"]["ok"]
+    assert r["checks"]["solved_before_target"]["value"] == 0
+    assert r["ok"]
+    # A step whose reduction cannot be dated trips its limit.
+    world.con.execute("UPDATE nodes SET created_at = NULL WHERE kind = 'step'")
+    bad = report(world)
+    assert not bad["checks"]["steps_without_start"]["ok"] and not bad["ok"]
