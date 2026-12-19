@@ -305,15 +305,22 @@ class Warehouse:
             blobs = dict(mirror.read_blobs(files.values()))
             rows = _catalogue_ids({path: blobs[oid] for path, oid in files.items()})
             if rows:
-                self.con.executemany(
+                incoming = pa.table(  # noqa: F841  (read by the query below)
+                    {
+                        "id": pa.array(list(rows), pa.string()),
+                        "has_target": pa.array(list(rows.values()), pa.bool_()),
+                    }
+                )
+                self.con.execute(
                     """
-                    INSERT INTO catalogue_span VALUES (?, ?::DATE, ?::DATE, ?::DATE)
+                    INSERT INTO catalogue_span
+                    SELECT id, ?::DATE, ?::DATE, CASE WHEN has_target THEN ?::DATE END FROM incoming
                     ON CONFLICT (id) DO UPDATE SET
                         first_day = least(first_day, excluded.first_day),
                         last_day = greatest(last_day, excluded.last_day),
                         target_day = least(target_day, excluded.target_day)
                     """,
-                    [[i, day, day, day if has_target else None] for i, has_target in rows.items()],
+                    [day, day, day],
                 )
             seen += len(rows)
             done.add(day)
