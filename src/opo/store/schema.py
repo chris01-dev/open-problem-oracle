@@ -141,12 +141,11 @@ RAW = {
         tactics VARCHAR,
         identifiers VARCHAR[]
     """,
-    "catalogue_days": """
-        id VARCHAR,
-        day DATE,
-        kind VARCHAR,
-        has_target BOOLEAN,
-        difficulty INTEGER
+    "catalogue_span": """
+        id VARCHAR PRIMARY KEY,
+        first_day DATE,
+        last_day DATE,
+        target_day DATE
     """,
     "meta": """
         key VARCHAR PRIMARY KEY,

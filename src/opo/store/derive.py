@@ -130,9 +130,11 @@ def _nodes(w: Warehouse, roots: set[str]) -> list[dict[str, Any]]:
     credited: dict[str, tuple[Any, int | None]] = {}
     for node, at, pr in con.execute("SELECT node, solved_at, pr FROM solves ORDER BY solved_at").fetchall():
         credited.setdefault(node, (at, pr))
-    seen_day = dict(con.execute("SELECT id, min(day) FROM catalogue_days GROUP BY id").fetchall())
+    seen_day = dict(con.execute("SELECT id, first_day::TIMESTAMPTZ FROM catalogue_span").fetchall())
     target_day = dict(
-        con.execute("SELECT id, min(day) FROM catalogue_days WHERE has_target GROUP BY id").fetchall()
+        con.execute(
+            "SELECT id, target_day::TIMESTAMPTZ FROM catalogue_span WHERE target_day IS NOT NULL"
+        ).fetchall()
     )
     epoch = con.execute("SELECT min(committed_at) FROM commits").fetchone()[0]
     statement_claim = dict(con.execute("SELECT node, claim FROM statements").fetchall())

@@ -1,5 +1,6 @@
 """The warehouse: one DuckDB file holding every source in typed tables."""
 
+import gzip
 import json
 import logging
 import re
@@ -234,6 +235,42 @@ class Warehouse:
                     mentions.append({"sha": c.sha, "node": m.id, "hint": m.hint, "exact": m.exact})
         return {"commits": self.insert("commits", commits), "mentions": self.insert("mentions", mentions)}
 
+    # ---- catalogue history ---------------------------------------------------------------------------
+
+    def load_catalogue_history(self, mirror: Mirror, max_days: int | None = None) -> dict[str, int]:
+        """Record the first and last day each problem appears in the repository's catalogue files.
+
+        The files are read as they stood at the last mainline commit of each day. Days already read are
+        skipped, so after the first run this costs one small fetch per new day.
+        """
+        done = set(self.meta("catalogue_days", []))
+        days = self.con.execute(
+            "SELECT strftime(committed_at, '%Y-%m-%d'), arg_max(sha, seq) FROM commits GROUP BY 1 ORDER BY 1"
+        ).fetchall()
+        # The current day is still moving; it is read again on the next run.
+        todo = [(d, sha) for d, sha in days[:-1] if d not in done][: max_days or None]
+        seen = 0
+        for day, sha in todo:
+            files = dict(mirror.fetch_commit(sha, CATALOGUE_FILES))
+            blobs = dict(mirror.read_blobs(files.values()))
+            rows = _catalogue_ids({path: blobs[oid] for path, oid in files.items()})
+            if rows:
+                self.con.executemany(
+                    """
+                    INSERT INTO catalogue_span VALUES (?, ?::DATE, ?::DATE, ?::DATE)
+                    ON CONFLICT (id) DO UPDATE SET
+                        first_day = least(first_day, excluded.first_day),
+                        last_day = greatest(last_day, excluded.last_day),
+                        target_day = least(target_day, excluded.target_day)
+                    """,
+                    [[i, day, day, day if has_target else None] for i, has_target in rows.items()],
+                )
+            seen += len(rows)
+            done.add(day)
+            self.set_meta("catalogue_days", sorted(done))
+            log.info("catalogue on %s: %d problems", day, len(rows))
+        return {"days": len(todo), "rows": seen}
+
     # ---- mirrored files ------------------------------------------------------------------------------
 
     def load_files(self, mirror: Mirror, parse_proofs: bool = True) -> dict[str, int]:
@@ -302,6 +339,28 @@ class Warehouse:
                 log.info("proofs parsed: %d of %d", done, len(todo))
             out["proofs"] = done
         return out
+
+
+CATALOGUE_FILES = ["data/catalog.json", "data/extra.json", "data/extra2.json", "data/extra3.json.gz"]
+
+
+def _catalogue_ids(files: dict[str, bytes]) -> dict[str, bool]:
+    """Problem ids in the catalogue files, each with whether it came with a formal target."""
+    out: dict[str, bool] = {}
+    if "data/catalog.json" in files:
+        for p in json.loads(files["data/catalog.json"]).get("problems", []):
+            out[p["id"]] = bool(p.get("lean"))
+    if "data/extra.json" in files:
+        for p in json.loads(files["data/extra.json"]).get("problems", []):
+            out.setdefault(p["id"], bool(p.get("lean")))
+    if "data/extra2.json" in files:
+        for row in json.loads(files["data/extra2.json"]).get("rows", []):
+            out.setdefault(row[0], False)
+    if "data/extra3.json.gz" in files:
+        # Rows of the question dump are keyed by the question number.
+        for row in json.loads(gzip.decompress(files["data/extra3.json.gz"])).get("rows", []):
+            out.setdefault(f"mo-{row[0]}", False)
+    return out
 
 
 def _statement_row(node: str, oid: str, src: str) -> dict[str, Any]:

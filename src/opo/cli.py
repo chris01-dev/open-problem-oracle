@@ -157,6 +157,7 @@ def mirror(
 @app.command()
 def build(
     proofs: bool = typer.Option(True, help="Parse proof files (slow the first time)."),
+    history: bool = typer.Option(True, help="Read the catalogue files of past days (one fetch per new day)."),
 ) -> None:
     """Load snapshots, pull requests and the mirror into the warehouse, then derive the timeline."""
     from opo.ingest.mirror import Mirror
@@ -182,6 +183,8 @@ def build(
             report["history"] = w.load_commits(mirror_)
         if mirror_.content.exists():
             report["files"] = w.load_files(mirror_, parse_proofs=proofs)
+            if history:
+                report["catalogue_history"] = w.load_catalogue_history(mirror_)
         report["derived"] = derive(w)
     typer.echo(json.dumps(report, indent=2))
 

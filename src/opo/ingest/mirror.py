@@ -124,6 +124,36 @@ class Mirror:
             )  # fmt: skip
         return {"commit": self.content_head(), "files": len(files), "fetched": len(missing)}
 
+    def fetch_commit(self, sha: str, paths: Iterable[str]) -> list[tuple[str, str]]:
+        """Bring in the given paths as they stood at one past commit and return (path, object id) pairs.
+
+        Used to read the small data files of earlier days. The commit is fetched without its history and
+        without file contents; only the asked files are then pulled, in one batch.
+        """
+        _git(
+            ["fetch", "--quiet", "--depth", "1", "--filter=blob:none", "--no-tags", "--no-write-fetch-head",
+             "origin", sha],
+            cwd=self.content,
+            lazy=True,
+        )  # fmt: skip
+        out = _git(["ls-tree", "-r", "-z", sha, "--", *paths], cwd=self.content, lazy=True)
+        files = []
+        for entry in out.decode("utf-8").split("\0"):
+            if entry:
+                meta, path = entry.split("\t", 1)
+                if meta.split()[1] == "blob":
+                    files.append((path, meta.split()[2]))
+        missing = self._missing(sorted({oid for _, oid in files}))
+        if missing:
+            _git(
+                ["-c", "fetch.negotiationAlgorithm=noop", "fetch", "--quiet", "origin", "--no-tags",
+                 "--no-write-fetch-head", "--recurse-submodules=no", "--filter=blob:none", "--stdin"],
+                cwd=self.content,
+                stdin=("\n".join(missing) + "\n").encode(),
+                lazy=True,
+            )  # fmt: skip
+        return files
+
     def content_head(self) -> str:
         return _git(["rev-parse", f"refs/heads/{BRANCH}"], cwd=self.content).decode().strip()
 
