@@ -13,6 +13,7 @@ from datetime import datetime
 
 from opo.models.embedder import Embedder
 from opo.models.reranker import Reranker
+from opo.retrieval.adapter import QueryAdapter
 from opo.retrieval.index import ChunkIndex, Hit
 
 RRF_K = 60
@@ -72,11 +73,13 @@ class Searcher:
         embedder: Embedder,
         reranker: Reranker | None = None,
         config: SearchConfig | None = None,
+        adapter: QueryAdapter | None = None,
     ) -> None:
         self.index = index
         self.embedder = embedder
         self.reranker = reranker
         self.config = config or SearchConfig()
+        self.adapter = adapter
 
     def candidates(
         self,
@@ -94,6 +97,8 @@ class Searcher:
         channels: dict[str, list[Hit]] = {}
         if weights.get("dense", 0) > 0:
             vector = self.embedder.encode_queries([text], relation)[0]
+            if self.adapter is not None:
+                vector = self.adapter.apply(vector, relation)
             found = self.index.search_dense(vector, cfg.dense_k + extra, kinds, as_of, exclude_root)
             channels["dense"] = [h for h in found if h.id not in skip][: cfg.dense_k]
         if weights.get("keywords", 0) > 0:

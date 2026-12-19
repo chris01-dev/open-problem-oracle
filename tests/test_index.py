@@ -109,3 +109,11 @@ def test_a_run_about_some_kinds_leaves_the_others(index):
     # Without the scope the same call would have dropped every claim.
     out = index.sync(reviews, kinds=["review"])
     assert out["removed"] == 1 and index.count() == len(CHUNKS)
+
+
+def test_stored_vectors_can_be_read_back(index):
+    held = index.vectors(["claim:p1", "review:p1", "claim:missing"])
+    assert sorted(held) == ["claim:p1", "review:p1"]
+    assert held["claim:p1"].shape == (128,)
+    again = index.embedder.encode_documents([CHUNKS[0].text])[0]
+    assert abs(float(held["claim:p1"] @ again) / float(again @ again) - 1.0) < 1e-3

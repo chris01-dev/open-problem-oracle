@@ -9,6 +9,7 @@ from typing import Any
 
 from opo.config import Settings
 from opo.models.tasks import RELATIONS
+from opo.retrieval.adapter import QueryAdapter
 from opo.retrieval.search import Result, Searcher
 
 EXCERPT = 420
@@ -38,7 +39,7 @@ class SearchService:
             index = ChunkIndex(self.settings.index_dir, embedder)
             if index.count() == 0:
                 raise SearchUnavailable("The search index is empty: run `opo index`.")
-            self._searcher = Searcher(index, embedder)
+            self._searcher = Searcher(index, embedder, adapter=QueryAdapter.load(index.path))
         if rerank and self._searcher.reranker is None:
             self._searcher.reranker = make_reranker(self.settings)
         return self._searcher

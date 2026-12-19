@@ -228,6 +228,20 @@ class ChunkIndex:
             )
         return out
 
+    def vectors(self, ids: Sequence[str]) -> dict[str, np.ndarray]:
+        """Stored vectors of the given chunk ids; ids the index does not hold are left out."""
+        table = self._table()
+        out: dict[str, np.ndarray] = {}
+        if table is None:
+            return out
+        ids = list(ids)
+        for start in range(0, len(ids), 2000):
+            part = ", ".join("'" + i.replace("'", "''") + "'" for i in ids[start : start + 2000])
+            data = table.search().where(f"id IN ({part})").select(["id", "vector"]).limit(None).to_arrow()
+            for i, v in zip(data["id"].to_pylist(), data["vector"].to_pylist(), strict=True):
+                out[i] = np.asarray(v, dtype=np.float32)
+        return out
+
     def search_dense(
         self,
         vector: np.ndarray,

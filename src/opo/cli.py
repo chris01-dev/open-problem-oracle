@@ -303,11 +303,13 @@ def evaluate(
     embedder: str | None = typer.Option(None, help="Embedding model the index was built with."),
     reranker: str | None = typer.Option(None, help="Reranking model."),
     seed: int = typer.Option(0, help="Which questions are sampled."),
+    maps: bool = typer.Option(True, help="Use the fitted query maps if they predate the cut-off."),
 ) -> None:
     """Score search on questions whose answers are known from the warehouse."""
     from datetime import UTC, datetime
 
     from opo.models.factory import make_embedder, make_reranker
+    from opo.retrieval.adapter import QueryAdapter
     from opo.retrieval.evalsets import BUILDERS, run, sample, split
     from opo.retrieval.index import ChunkIndex
     from opo.retrieval.search import Searcher
@@ -315,9 +317,22 @@ def evaluate(
 
     s = get_settings()
     model = make_embedder(s, embedder)
-    searcher = Searcher(ChunkIndex(s.index_dir, model), model, make_reranker(s, reranker) if rerank else None)
+    ix = ChunkIndex(s.index_dir, model)
     day = datetime.fromisoformat(cutoff).replace(tzinfo=UTC)
-    report: dict[str, object] = {"embedder": model.name, "rerank": rerank, "cutoff": cutoff}
+    adapter = QueryAdapter.load(ix.path) if maps else None
+    # Maps fitted on questions from after the cut-off would have seen the answers being scored.
+    if adapter is not None and (adapter.notes.get("cutoff") or "9999") > cutoff:
+        typer.echo(
+            f"query maps were fitted up to {adapter.notes.get('cutoff')}; not used for cut-off {cutoff}"
+        )
+        adapter = None
+    searcher = Searcher(ix, model, make_reranker(s, reranker) if rerank else None, adapter=adapter)
+    report: dict[str, object] = {
+        "embedder": model.name,
+        "rerank": rerank,
+        "cutoff": cutoff,
+        "query_maps": sorted(adapter.maps) if adapter else [],
+    }
     with Warehouse(s.warehouse_path, read_only=True) as w:
         sets = {name: BUILDERS[name](w) for name in relations.split(",")}
     for name, questions in sets.items():
@@ -330,6 +345,37 @@ def evaluate(
             **{metric: str(est) for metric, est in result.scores().items()},
         }
     typer.echo(json.dumps(report, indent=2))
+
+
+@app.command()
+def adapt(
+    cutoff: str | None = typer.Option(None, help="Fit on questions answered before this day; default: all."),
+    n: int = typer.Option(6000, help="Questions per relation."),
+    ridge: float = typer.Option(0.01, help="Pull toward leaving queries unchanged."),
+    embedder: str | None = typer.Option(None, help="Embedding model the index was built with."),
+) -> None:
+    """Fit the query maps: a learned correction to query embeddings, from questions with known answers."""
+    from datetime import UTC, datetime
+
+    from opo.models.factory import make_embedder
+    from opo.retrieval.adapter import train
+    from opo.retrieval.evalsets import BUILDERS, sample, split
+    from opo.retrieval.index import ChunkIndex
+    from opo.store.warehouse import Warehouse
+
+    s = get_settings()
+    model = make_embedder(s, embedder)
+    ix = ChunkIndex(s.index_dir, model)
+    with Warehouse(s.warehouse_path, read_only=True) as w:
+        sets = {name: build(w) for name, build in BUILDERS.items()}
+    if cutoff:
+        day = datetime.fromisoformat(cutoff).replace(tzinfo=UTC)
+        sets = {name: split(questions, day)[0] for name, questions in sets.items()}
+    sets = {name: sample(questions, n, 1) for name, questions in sets.items()}
+    adapter = train(model.encode_queries, ix.vectors, sets, ridge)
+    adapter.notes.update({"cutoff": cutoff, "ridge": ridge, "embedder": model.name})
+    adapter.save(ix.path)
+    typer.echo(json.dumps({"maps": sorted(adapter.maps), **adapter.notes}))
 
 
 @app.command("neighbours")
