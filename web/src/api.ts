@@ -88,7 +88,9 @@ export type NodeDetail = {
   reductions: Reduction[]
   pulls: Pull[]
   proof: { polarity: string | null; credit: string | null; lines: number; tactics: string } | null
+  source_record: SourceRecord | null
 }
+export type SourceRecord = { solved: number; reviewed: number; new: number; known: number; misstated: number }
 export type TreeNode = {
   id: string
   kind: 'problem' | 'step'

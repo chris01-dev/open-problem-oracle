@@ -98,6 +98,9 @@ class History:
     solved_at: np.ndarray
     flagged_at: np.ndarray
     root: np.ndarray
+    # When a review found the result new, or already known; never, where no review said so.
+    confirmed_at: np.ndarray | None = None
+    known_at: np.ndarray | None = None
 
 
 def _stamps(series: pd.Series) -> np.ndarray:
@@ -105,26 +108,41 @@ def _stamps(series: pd.Series) -> np.ndarray:
     return np.where(np.isnat(values), FAR, values)
 
 
-def history(graph: Graph, nodes: pd.DataFrame, flagged: pd.DataFrame) -> History:
-    """Line node facts up with the graph. ``nodes``: id, root, target_at, solved_at. ``flagged``: node, at."""
+def history(graph: Graph, nodes: pd.DataFrame, reviews: pd.DataFrame) -> History:
+    """Line node facts up with the graph.
+
+    ``nodes``: id, root, target_at, solved_at. ``reviews``: node, at, and optionally verdict (flagged,
+    confirmed or known); without a verdict column every row counts as flagged.
+    """
     facts = nodes.drop_duplicates("id").set_index("id").reindex(graph.nodes)
-    first_flag = (
-        flagged.groupby("node")["at"].min() if len(flagged) else pd.Series(dtype="datetime64[ns, UTC]")
-    )
+    if "verdict" not in reviews:
+        reviews = reviews.assign(verdict="flagged")
+
+    def first(verdict: str) -> np.ndarray:
+        mine = reviews[reviews["verdict"] == verdict]
+        if mine.empty:
+            return np.full(len(graph.nodes), FAR)
+        when = pd.to_datetime(mine["at"], utc=True).groupby(mine["node"]).min()
+        return _stamps(pd.Series(graph.nodes).map(when))
+
     return History(
         target_at=_stamps(facts["target_at"]),
         solved_at=_stamps(facts["solved_at"]),
-        flagged_at=_stamps(pd.Series(graph.nodes).map(first_flag)),
+        flagged_at=first("flagged"),
         root=facts["root"].fillna("").to_numpy(dtype=object),
+        confirmed_at=first("confirmed"),
+        known_at=first("known"),
     )
 
 
 def read_history(w: Warehouse, graph: Graph) -> History:
     nodes = w.con.execute("SELECT id, root, target_at, solved_at FROM nodes").df()
-    flagged = w.con.execute(
-        "SELECT node, reviewed_on::TIMESTAMPTZ + INTERVAL 1 DAY AS at FROM reviews WHERE verdict = 'flagged'"
+    # A review dated on a day is taken as known from the end of that day.
+    reviews = w.con.execute(
+        "SELECT node, verdict, reviewed_on::TIMESTAMPTZ + INTERVAL 1 DAY AS at FROM reviews "
+        "WHERE verdict IN ('flagged', 'confirmed', 'known') AND reviewed_on IS NOT NULL"
     ).df()
-    return history(graph, nodes, flagged)
+    return history(graph, nodes, reviews)
 
 
 COLUMNS = (
@@ -134,6 +152,9 @@ COLUMNS = (
     "solved_recently",
     "long_open",
     "flagged",
+    "confirmed",
+    "known_result",
+    "reviewed",
     "hours_to_solve",
     "nearest",
     "nearest_solved",
@@ -161,6 +182,10 @@ def features(graph: Graph, past: History, rows: pd.DataFrame) -> pd.DataFrame:
         recent = solved & (past.solved_at[near] > t - 72 * HOUR)
         long_open = known & ~solved & (past.target_at[near] <= t - 168 * HOUR)
         flagged = solved & (past.flagged_at[near] <= t)
+        nothing = np.zeros_like(solved)
+        confirmed = solved & (past.confirmed_at[near] <= t) if past.confirmed_at is not None else nothing
+        was_known = solved & (past.known_at[near] <= t) if past.known_at is not None else nothing
+        reviewed = flagged | confirmed | was_known
         count = np.maximum(known.sum(1), 1)
         weight = np.where(known, sim, 0.0)
         took = (past.solved_at[near] - past.target_at[near]) / HOUR
@@ -178,6 +203,9 @@ def features(graph: Graph, past: History, rows: pd.DataFrame) -> pd.DataFrame:
                 recent.sum(1) / count,
                 long_open.sum(1) / count,
                 flagged.sum(1) / np.maximum(solved.sum(1), 1),
+                confirmed.sum(1) / np.maximum(solved.sum(1), 1),
+                was_known.sum(1) / np.maximum(solved.sum(1), 1),
+                reviewed.sum(1),
                 np.log1p(typical),
                 np.where(known.any(1), sim[pick, first], np.nan),
                 np.where(known.any(1), solved[pick, first], np.nan),

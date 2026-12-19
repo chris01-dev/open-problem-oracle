@@ -58,3 +58,10 @@ def test_a_solved_node_never_appears_after_it_fell(world):
     frame = build(world, landmarks(at(2), at(8), timedelta(hours=12)))
     h1 = frame[frame["id"] == "A.a.R1.H1"]
     assert h1["landmark"].max() < pd.Timestamp("2026-12-03T10:00:05Z")
+
+
+def test_no_catalogue_field_that_is_rewritten_after_a_solve(world):
+    """The catalogue is today's snapshot: its status, scores and counters must never become features."""
+    frame = rows_at(world, datetime(2026, 12, 3, tzinfo=UTC))
+    rewritten = {"catalogue_kind", "forum_posts", "difficulty", "level", "fame", "erdos_state", "category"}
+    assert not rewritten & set(frame.columns)

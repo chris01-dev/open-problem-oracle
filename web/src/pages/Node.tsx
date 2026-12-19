@@ -216,7 +216,7 @@ function Detail({ node }: { node: NodeDetail }) {
         <aside>
           {forecast.state === 'ready' && (
             <Section title="Forecast">
-              <ForecastCard forecast={forecast.data} />
+              <ForecastCard forecast={forecast.data} source={node.source} record={node.source_record} />
             </Section>
           )}
           <Section title="Facts">

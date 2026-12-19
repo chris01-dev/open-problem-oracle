@@ -4,6 +4,11 @@ A row is one node at one moment (a landmark): the node had a formal target and w
 features are read through the point-in-time views as of that moment. Its labels say whether an accepted
 proof arrived within each horizon after it, and a label is left empty when the record does not yet reach
 that far, so an unfinished horizon is never mistaken for a failure.
+
+Catalogue fields are a special risk: the catalogue is a snapshot of today, and some of its fields are
+rewritten after a problem is solved and reviewed. Its ``kind`` turns to "known" once a review says so, and
+its forum-post count keeps growing after a solve. Only fields fixed when the problem was listed are read
+here: the source, the field of mathematics, the statement, the prize and the links to other collections.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -69,7 +74,7 @@ SELECT o.id, o.kind, o.root, o.depth,
        o.hours_with_target, o.pulls_opened, o.pulls_closed_unmerged, o.pulls_last_day, o.open_pulls,
        o.reductions,
        date_diff('minute', o.last_event_at, $t::TIMESTAMPTZ) / 60.0 AS hours_since_event,
-       p.source, p.kind AS catalogue_kind, p.fields[1] AS field, p.forum_posts,
+       p.source, p.fields[1] AS field,
        p.prize IS NOT NULL AS has_prize, p.erdos IS NOT NULL AS is_erdos, p.formalized_here,
        len(o.claim) AS claim_len, len(p.statement) AS informal_len,
 {_SYMBOL_SQL},
@@ -91,7 +96,7 @@ LEFT JOIN source src ON src.source IS NOT DISTINCT FROM p.source
 CROSS JOIN recent r
 """
 
-CATEGORICAL = ["kind", "source", "catalogue_kind", "field"]
+CATEGORICAL = ["kind", "source", "field"]
 IDENTITY = ["id", "root", "landmark"]
 
 

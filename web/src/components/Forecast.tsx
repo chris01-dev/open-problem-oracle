@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import type { Forecast, Track } from '../api'
+import type { Forecast, SourceRecord, Track } from '../api'
 import { count, percent, shortDate } from '../format'
 
 /** A bar for what happened with a mark for what was forecast, on a shared 0 to 100% track. */
@@ -23,7 +23,50 @@ function TrackLine({ track }: { track: Track | null }) {
   )
 }
 
-export function ForecastCard({ forecast }: { forecast: Forecast }) {
+/** What reviewed accepted proofs from the same source turned out to be: a record, not a forecast. */
+function Record({ source, record }: { source: string; record: SourceRecord }) {
+  if (record.reviewed === 0)
+    return (
+      <p className="muted small">
+        No accepted proof from {source} has been reviewed yet, so there is no record of what such proofs turn out
+        to be.
+      </p>
+    )
+  const share = (n: number) => percent(n / record.reviewed)
+  return (
+    <>
+      <h3>What accepted proofs from this source turned out to be</h3>
+      <dl className="forecast-rest">
+        <div>
+          <dt>New result</dt>
+          <dd>{share(record.new)}</dd>
+        </div>
+        <div>
+          <dt>Already known</dt>
+          <dd>{share(record.known)}</dd>
+        </div>
+        <div>
+          <dt>Statement mis-stated</dt>
+          <dd>{share(record.misstated)}</dd>
+        </div>
+      </dl>
+      <p className="muted small">
+        From {count(record.reviewed)} reviewed of {count(record.solved)} accepted proofs from {source}. This is the
+        record so far, not a forecast for this problem.
+      </p>
+    </>
+  )
+}
+
+export function ForecastCard({
+  forecast,
+  source,
+  record,
+}: {
+  forecast: Forecast
+  source?: string | null
+  record?: SourceRecord | null
+}) {
   const main = forecast.horizons[forecast.horizons.length - 1]
   if (!main) return null
   const rest = forecast.horizons.slice(0, -1)
@@ -60,9 +103,9 @@ export function ForecastCard({ forecast }: { forecast: Forecast }) {
       <p className="muted small">
         Forecast for {shortDate(forecast.landmark)}
         {forecast.live ? ', recorded before the outcome was known' : ', reconstructed from the record'}. It counts
-        any accepted proof and says nothing yet about whether the formal statement is faithful.{' '}
-        <Link to="/scoreboard">How accurate these are</Link>
+        any accepted proof. <Link to="/scoreboard">How accurate these are</Link>
       </p>
+      {source && record && <Record source={source} record={record} />}
     </div>
   )
 }

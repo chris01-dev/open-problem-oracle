@@ -5,6 +5,8 @@ from typing import Any
 
 import duckdb
 
+from opo.predict.outcome import source_record
+
 SORTS = {
     "recent": "last_event_at DESC NULLS LAST, id",
     "active": "pulls DESC, id",
@@ -191,6 +193,7 @@ def node(con: duckdb.DuckDBPyConnection, node_id: str) -> dict[str, Any] | None:
         con.execute("SELECT polarity, credit, lines, tactics FROM proofs WHERE node = ?", [node_id])
     )
     out["proof"] = proof[0] if proof else None
+    out["source_record"] = source_record(con, out.get("source")) if out.get("source") else None
     return out
 
 

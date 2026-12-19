@@ -158,3 +158,17 @@ def test_problems_carry_and_sort_by_chance(forecasts):
     assert all(p["chance"] is None for p in items[1:])
     nodes = {n["id"]: n for n in forecasts.get("/api/nodes/A.a/tree").json()["nodes"]}
     assert nodes["A.a.R1.H2"]["chance"] == 0.4
+
+
+def test_node_carries_its_source_record(client):
+    items = client.get("/api/problems").json()["items"]
+    with_source = [p["id"] for p in items if p["source"]]
+    without = [p["id"] for p in items if not p["source"]]
+    for node_id in with_source:
+        record = client.get(f"/api/nodes/{node_id}").json()["source_record"]
+        assert set(record) == {"solved", "reviewed", "new", "known", "misstated"}
+        assert record["reviewed"] <= record["solved"]
+        assert record["new"] + record["known"] + record["misstated"] == record["reviewed"]
+    for node_id in without:
+        assert client.get(f"/api/nodes/{node_id}").json()["source_record"] is None
+    assert with_source or without
