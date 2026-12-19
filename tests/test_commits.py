@@ -93,7 +93,6 @@ def test_titles_with_extra_words_keep_the_node():
         "[infra] merger: watchdog restart",
         "merger: quieter review pass, worker kill grace (wave 1)",
         "re-run check: statement mse-1463216 merged",
-        "Merge pull request #188959 from sturdy4days/lts-ledger-upload",
         "Community review: oeis-a000001 recorded as already known (issue 12)",
         "audit-solved: add the 68 credited proofs merged without a successful check-proof run",
         "batch-check: carry julianibarz:gen-restart-path 2ab68d023 onto main",
@@ -101,3 +100,8 @@ def test_titles_with_extra_words_keep_the_node():
 )
 def test_housekeeping_commits_merge_nothing(subject):
     assert parse_commit(subject).mentions == []
+
+
+def test_merge_commit_gives_only_the_pull_request_number():
+    info = parse_commit("Merge pull request #188959 from someone/oma-mo-12")
+    assert info.pr == 188959 and info.mentions == []

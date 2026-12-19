@@ -4,7 +4,8 @@ The source repository's history cannot be read file by file at a workable cost, 
 mainline commit is worked out from weaker signals. Where the node comes from, strongest first:
 
     path    the commit lists file paths (batch and site commits)
-    pull    the title of the merged pull request, which names the file
+    pull    the title of the merged pull request, which names the file ("pull merged" when no mainline
+            commit carries the pull request's number and its own merge time is used)
     commit  the commit subject, for commits whose pull request is unknown
 
 and what kind of file it was:
@@ -60,8 +61,10 @@ def _merges(w: Warehouse, roots: set[str]) -> list[dict[str, Any]]:
     pull_node = dict(con.execute("SELECT number, node FROM pulls WHERE node IS NOT NULL").fetchall())
     pull_hint = dict(con.execute("SELECT number, hint FROM pulls WHERE hint IS NOT NULL").fetchall())
     credited_by_pr: dict[int, list[str]] = defaultdict(list)
+    credited: set[tuple[str, int]] = set()
     for n, pr in con.execute("SELECT node, pr FROM solves WHERE pr IS NOT NULL").fetchall():
         credited_by_pr[pr].append(n)
+        credited.add((n, pr))
 
     mentions: dict[str, list[tuple[str, str | None, bool]]] = defaultdict(list)
     for sha, node, hint, exact in con.execute("SELECT sha, node, hint, exact FROM mentions").fetchall():
@@ -88,16 +91,28 @@ def _merges(w: Warehouse, roots: set[str]) -> list[dict[str, Any]]:
             pending[node].append({"sha": sha, "merged_at": at, "pr": pr})
         elif hint == "shorter":
             add(sha, at, pr, node, "shorter", basis)
-        elif kind_of_id == "step":
+        elif kind_of_id == "step" or (node, pr) in credited:
+            # A pull request that names a node and is credited with settling it merged that node's proof.
             add(sha, at, pr, node, "proof", basis)
         elif (node in has_statement and node not in stated) or hint == "statement":
             add(sha, at, pr, node, "statement", basis)
         else:
             add(sha, at, pr, node, "proof", basis)
 
-    rows = con.execute("SELECT sha, committed_at, pr, subject FROM commits ORDER BY seq").fetchall()
-    for sha, at, pr, subject in rows:
-        found = mentions.get(sha, [])
+    # On some days pull requests were merged by commits that do not carry their number. Those merges are
+    # taken from the pull requests themselves and interleaved with the commits by time.
+    rows = con.execute(
+        """
+        SELECT sha, committed_at, pr, subject, FALSE FROM commits
+        UNION ALL
+        SELECT NULL, p.merged_at, p.number, p.title, TRUE FROM pulls p
+        WHERE p.merged_at IS NOT NULL AND p.node IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM commits c WHERE c.pr = p.number)
+        ORDER BY 2
+        """
+    ).fetchall()
+    for sha, at, pr, subject, from_pull in rows:
+        found = mentions.get(sha, []) if sha else []
         exact = [m for m in found if m[2]]
         if exact:
             for node, hint, _ in exact:
@@ -106,7 +121,7 @@ def _merges(w: Warehouse, roots: set[str]) -> list[dict[str, Any]]:
             # Without a pull request and without file paths a commit is maintenance, even if it names a node.
             continue
         elif pr in pull_node:
-            classify(sha, at, pr, pull_node[pr], pull_hint.get(pr), "pull")
+            classify(sha, at, pr, pull_node[pr], pull_hint.get(pr), "pull merged" if from_pull else "pull")
         elif found:
             for node, hint, _ in found:
                 classify(sha, at, pr, node, hint, "commit")
@@ -169,7 +184,7 @@ def _nodes(w: Warehouse, roots: set[str]) -> list[dict[str, Any]]:
             "SELECT id, target_day::TIMESTAMPTZ FROM catalogue_span WHERE target_day IS NOT NULL"
         ).fetchall()
     )
-    epoch = con.execute("SELECT min(committed_at) FROM commits").fetchone()[0]
+    epoch = con.execute("SELECT min(committed_at) FROM commits").fetchall()[0][0]
     statement_claim = dict(con.execute("SELECT node, claim FROM statements").fetchall())
 
     def solved(node: str) -> tuple[Any, int | None]:

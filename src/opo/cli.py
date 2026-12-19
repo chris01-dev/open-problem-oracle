@@ -190,6 +190,7 @@ def build(
     lookups: int = typer.Option(
         0, help="Look up the first commit of up to this many files no merge explains."
     ),
+    reparse: bool = typer.Option(False, help="Read every commit message again (after a parser change)."),
 ) -> None:
     """Load snapshots, pull requests and the mirror into the warehouse, then derive the timeline."""
     from opo.ingest.mirror import Mirror
@@ -212,7 +213,7 @@ def build(
             report["reviews"] = w.load_reviews(reviews)
         report["pulls"] = w.load_pulls(PullLog(s.pulls_dir))
         if mirror_.history.exists():
-            report["history"] = w.load_commits(mirror_)
+            report["history"] = w.load_commits(mirror_, reset=reparse)
         if mirror_.content.exists():
             report["files"] = w.load_files(mirror_, parse_proofs=proofs)
             if history:

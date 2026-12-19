@@ -143,3 +143,38 @@ def test_quality_report(world):
     world.con.execute("UPDATE nodes SET created_at = NULL WHERE kind = 'step'")
     bad = report(world)
     assert not bad["checks"]["steps_without_start"]["ok"] and not bad["ok"]
+
+
+def test_merged_pull_requests_without_a_commit_still_count(world):
+    # A step proof merged on a day when commits did not carry pull-request numbers.
+    world.insert(
+        "pulls",
+        [
+            {
+                "number": 40,
+                "title": "A.a.R1.H2",
+                "state": "closed",
+                "created_at": "2026-12-06T08:00:00Z",
+                "merged_at": "2026-12-06T09:00:00Z",
+                "closed_at": "2026-12-06T09:00:00Z",
+                "node": "A.a.R1.H2",
+                "node_source": "title",
+            }
+        ],
+    )
+    derive(world)
+    assert rows(world, "SELECT kind, basis, pr FROM merges WHERE node = 'A.a.R1.H2'") == [
+        ("proof", "pull merged", 40)
+    ]
+    assert rows(world, "SELECT strftime(solved_at, '%m-%d %H') FROM nodes WHERE id = 'A.a.R1.H2'") == [
+        ("12-06 09",)
+    ]
+
+
+def test_credited_pull_request_is_a_proof_even_if_first(world):
+    # mo-1's statement arrives by a route that leaves no trace; the first visible merge is its proof.
+    world.con.execute("DELETE FROM pulls WHERE number = 10")
+    world.con.execute("DELETE FROM mentions WHERE node = 'mo-1'")
+    world.con.execute("UPDATE commits SET pr = NULL WHERE pr = 10")
+    derive(world)
+    assert rows(world, "SELECT kind, pr FROM merges WHERE node = 'mo-1'") == [("proof", 30)]

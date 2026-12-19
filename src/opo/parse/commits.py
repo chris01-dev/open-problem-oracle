@@ -14,6 +14,7 @@ from typing import Literal
 Hint = Literal["proof", "statement", "reduction", "shorter"]
 
 _PR = re.compile(r"\(#(\d+)\)")
+_MERGE_COMMIT = re.compile(r"Merge pull request #(\d+)\b")
 _PATH = re.compile(r"\b(proofs|reductions|statements)/([^\s`'\"()\[\],;]+?)\.lean\b")
 _TOKEN = re.compile(r"[A-Za-z0-9_«»']+(?:[.\-][A-Za-z0-9_«»']+)+")
 _NODE_TAIL = re.compile(r"\.R\d+(?:\.H\d+)?$")
@@ -67,6 +68,10 @@ def hint_of(subject: str) -> Hint | None:
 def parse_commit(subject: str, body: str = "") -> MergeInfo:
     prs = _PR.findall(subject)
     pr = int(prs[-1]) if prs else None
+    merge = _MERGE_COMMIT.match(subject)
+    if merge:
+        # A true merge commit names its pull request but not what it merged; the pull request says that.
+        return MergeInfo(int(merge[1]))
     if subject.lower().startswith(_NOT_MERGES):
         return MergeInfo(pr)
 

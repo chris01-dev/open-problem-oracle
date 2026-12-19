@@ -126,5 +126,5 @@ class AsOf:
                    count(*) FILTER (WHERE has_target AND NOT solved), count(*) FILTER (WHERE kind = 'step')
             FROM nodes_asof(?::TIMESTAMPTZ)
             """
-        ).fetchone()
+        ).fetchall()[0]
         return dict(zip(("nodes", "with_target", "solved", "open_targets", "steps"), row, strict=True))

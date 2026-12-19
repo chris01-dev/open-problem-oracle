@@ -96,14 +96,14 @@ class Warehouse:
         self.con.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", [key, json.dumps(value)])
 
     def meta(self, key: str, default: Any = None) -> Any:
-        row = self.con.execute("SELECT value FROM meta WHERE key = ?", [key]).fetchone()
-        return json.loads(row[0]) if row else default
+        rows = self.con.execute("SELECT value FROM meta WHERE key = ?", [key]).fetchall()
+        return json.loads(rows[0][0]) if rows else default
 
     def roots(self) -> set[str]:
         return {r[0] for r in self.con.execute("SELECT id FROM problems").fetchall()}
 
     def count(self, table: str) -> int:
-        return self.con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+        return self.con.execute(f"SELECT count(*) FROM {table}").fetchall()[0][0]
 
     # ---- site ----------------------------------------------------------------------------------------
 
@@ -214,10 +214,14 @@ class Warehouse:
             )
         return self.insert("pulls", rows, replace=True)
 
-    def load_commits(self, mirror: Mirror) -> dict[str, int]:
-        """Append mainline commits newer than the last one loaded."""
+    def load_commits(self, mirror: Mirror, reset: bool = False) -> dict[str, int]:
+        """Append mainline commits newer than the last one loaded, or read them all again after ``reset``."""
         roots = self.roots()
-        last = self.con.execute("SELECT sha, seq FROM commits ORDER BY seq DESC LIMIT 1").fetchone()
+        if reset:
+            self.con.execute("DELETE FROM mentions")
+            self.con.execute("DELETE FROM commits")
+        newest = self.con.execute("SELECT sha, seq FROM commits ORDER BY seq DESC LIMIT 1").fetchall()
+        last = newest[0] if newest else None
         seq = last[1] if last else 0
         commits, mentions = [], []
         for c in mirror.iter_commits(after=last[0] if last else None):
