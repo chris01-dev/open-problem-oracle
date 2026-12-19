@@ -10,7 +10,8 @@ from typing import Any
 
 import pandas as pd
 
-from opo.predict.ledger import FINISH, HORIZONS, SHARE, Ledger
+from opo.predict.attempts import rate_for
+from opo.predict.ledger import FINISH, HEADLINE, HORIZONS, SHARE, Ledger
 from opo.predict.neighbours import Graph
 
 GRAPH = "neighbours.npz"
@@ -102,8 +103,12 @@ class ForecastStore:
         columns = columns or [c for c in self._frame.columns if c.startswith(FINISH)]
         if not columns:
             return None
-        best = self._frame[columns].max(axis=1).rename("chance")
-        return best.dropna().reset_index()
+        table = self._frame[columns]
+        rates = (self._board or {}).get("attempts") or {}
+        if rates:
+            # With an attempt log the chance is that of solving it if attempted, not only if submitted.
+            table = table * [rate_for(rates, c[len(FINISH) :]) for c in columns]
+        return table.max(axis=1).rename("chance").dropna().reset_index()
 
     def chances(self, focus: bool = False) -> pd.DataFrame | None:
         """Node id and seven-day chance of everything forecast in the latest run.
@@ -113,7 +118,7 @@ class ForecastStore:
         self._refresh()
         if self._frame is None:
             return None
-        column = f"p_{HORIZONS[-1]}d"
+        column = f"p_{HEADLINE}d"
         out = self._frame[[column]].rename(columns={column: "chance"})
         columns = self.focus_columns() if focus else []
         if columns:
@@ -140,7 +145,7 @@ class ForecastStore:
                 chance = float(row[f"p_{h}d"])
                 horizons.append({"days": h, "chance": chance, "track": self._track(h, chance)})
         names = (self._board or {}).get("systems_named") or {}
-        longest = horizons[-1]["chance"] if horizons else 0.0
+        longest = next((h["chance"] for h in horizons if h["days"] == HEADLINE), 0.0)
         systems = [
             {
                 "system": column[len(SHARE) :],
@@ -172,6 +177,11 @@ class ForecastStore:
             for column in self._frame.columns
             if column.startswith(FINISH) and not pd.isna(row[column])
         ]
+        rates = (self._board or {}).get("attempts") or {}
+        for entry in finish:
+            rate = rate_for(rates, entry["system"])
+            entry["if_attempted"] = None if rate is None else entry["chance"] * rate
+            entry["own_log"] = entry["system"] in rates.get("systems", {})
         finish.sort(key=lambda f: (not f["focus"], -f["chance"]))
         hours = row.get("hours_open")
         return {
@@ -182,6 +192,7 @@ class ForecastStore:
             "systems": systems[:SYSTEMS_SHOWN],
             "focus": focus,
             "finish": finish,
+            "attempt_log": rates.get("all"),
         }
 
     def similar(self, node_id: str, limit: int = 8) -> list[dict[str, Any]] | None:

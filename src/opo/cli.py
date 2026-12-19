@@ -414,7 +414,9 @@ def forecast(
         typer.echo(f"day {done} of {total}")
 
     with Warehouse(s.warehouse_path, read_only=True) as w:
-        board = run(w, s.forecasts_dir, refresh=refresh, progress=progress, focus=s.focus)
+        board = run(
+            w, s.forecasts_dir, refresh=refresh, progress=progress, focus=s.focus, attempt_log=s.attempts_path
+        )
     brief = {
         "latest": board.get("latest"),
         "live_days": board.get("live_days"),

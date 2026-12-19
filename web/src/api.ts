@@ -118,7 +118,23 @@ export type Forecast = {
   horizons: { days: number; chance: number; track: Track | null }[]
   systems: { system: string; name: string; share: number; chance: number }[]
   focus: { names: string[]; share: number; horizons: { days: number; chance: number }[] } | null
-  finish: { system: string; name: string; chance: number; focus: boolean }[]
+  finish: {
+    system: string
+    name: string
+    chance: number
+    focus: boolean
+    if_attempted: number | null
+    own_log: boolean
+  }[]
+  attempt_log: AttemptRate | null
+}
+export type AttemptRate = {
+  attempts: number
+  submitted: number
+  solved: number
+  rate: number
+  low: number
+  high: number
 }
 export type NodeFacts = {
   id: string
@@ -205,6 +221,7 @@ export type FinishScore = {
   systems: { system: string; name: string; starts: number; finished: number; forecast: number }[]
 }
 export type Scoreboard = {
+  attempts?: { all: AttemptRate; systems: Record<string, AttemptRate> } | Record<string, never>
   finish?: FinishScore | Record<string, never>
   neighbour_evidence?: boolean
   focus?: FocusScore | null

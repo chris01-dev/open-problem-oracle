@@ -67,9 +67,10 @@ export function ForecastCard({
   source?: string | null
   record?: SourceRecord | null
 }) {
-  const main = forecast.horizons[forecast.horizons.length - 1]
+  const main = forecast.horizons.find((h) => h.days === 7) ?? forecast.horizons[forecast.horizons.length - 1]
   if (!main) return null
-  const rest = forecast.horizons.slice(0, -1)
+  const rest = forecast.horizons.filter((h) => h !== main)
+  const focusMain = forecast.focus?.horizons.find((h) => h.days === main.days)
   return (
     <div className="forecast">
       <p className="forecast-lead">
@@ -86,10 +87,10 @@ export function ForecastCard({
           </div>
         ))}
       </dl>
-      {forecast.focus && forecast.focus.horizons.length > 0 && (
+      {forecast.focus && focusMain && (
         <div className="forecast-focus">
           <p>
-            <strong>{percent(forecast.focus.horizons[forecast.focus.horizons.length - 1].chance)}</strong> chance
+            <strong>{percent(focusMain.chance)}</strong> chance
             that {anyOf(forecast.focus.names)} delivers it within {main.days} days
           </p>
           <Gauge
@@ -100,21 +101,37 @@ export function ForecastCard({
       )}
       {forecast.finish.length > 0 && (
         <>
-          <h3>If a system takes it on</h3>
+          <h3>{forecast.attempt_log ? 'If a system attempts it' : 'If a system takes it on'}</h3>
           <ul className="forecast-systems">
-            {forecast.finish.slice(0, 6).map((f) => (
-              <li key={f.system} className={f.focus ? 'is-focus' : undefined}>
-                <span className="forecast-system">{f.name}</span>
-                <Gauge value={f.chance} label={`${f.name}: ${percent(f.chance)} chance of finishing it`} />
-                <span className="num">{percent(f.chance)}</span>
-              </li>
-            ))}
+            {forecast.finish.slice(0, 6).map((f) => {
+              const value = f.if_attempted ?? f.chance
+              const what = forecast.attempt_log ? 'solves it if it attempts it' : 'finishes it once it has submitted work'
+              return (
+                <li key={f.system} className={f.focus ? 'is-focus' : undefined}>
+                  <span className="forecast-system">{f.name}</span>
+                  <Gauge value={value} label={`${f.name}: ${percent(value)} chance it ${what}`} />
+                  <span className="num">{percent(value)}</span>
+                </li>
+              )
+            })}
           </ul>
-          <p className="muted small">
-            Chance that the system finishes the problem within 7 days once it has submitted any work on it,
-            judged from how its earlier starts on problems like this one ended. Attempts that end with nothing
-            submitted are not public, so this is an upper view of what a system can do with the problem.
-          </p>
+          {forecast.attempt_log ? (
+            <p className="muted small">
+              Chance that the system solves the problem within 7 days if it attempts it. Two things are
+              multiplied: how often an attempt leads to any submission ({forecast.attempt_log.submitted} of{' '}
+              {forecast.attempt_log.attempts} in your attempt log, taken as {percent(forecast.attempt_log.rate)},
+              somewhere between {percent(forecast.attempt_log.low)} and {percent(forecast.attempt_log.high)}), and
+              how often the system finishes a problem like this once it has submitted work, from the public
+              record. The log is short and holds the problems you chose, so read this as a rough guide.
+            </p>
+          ) : (
+            <p className="muted small">
+              Chance that the system finishes the problem within 7 days once it has submitted any work on it,
+              judged from how its earlier starts on problems like this one ended. Attempts that end with nothing
+              submitted are not public; with an attempt log of your own this becomes the chance of solving it if
+              attempted.
+            </p>
+          )}
         </>
       )}
       {forecast.systems.length > 0 && (

@@ -37,8 +37,9 @@ def test_forecast_columns_and_order():
     frame = record(days=4)
     f = HazardForecaster(CFG).fit(frame[frame["landmark"] < frame["landmark"].max()])
     out = f.forecast(frame[frame["landmark"] == frame["landmark"].max()])
-    assert list(out.columns) == ["id", "landmark", "raw_1d", "p_1d", "p_3d", "p_7d"]
+    assert list(out.columns) == ["id", "landmark", "raw_1d", "p_1d", "p_3d", "p_7d", "p_14d"]
     assert (out["p_1d"] <= out["p_3d"]).all() and (out["p_3d"] <= out["p_7d"]).all()
+    assert (out["p_7d"] <= out["p_14d"]).all()
     assert out["p_7d"].between(0, 1).all()
     # With no level correction the one-day chance is the raw daily rate.
     assert np.allclose(out["p_1d"], out["raw_1d"])

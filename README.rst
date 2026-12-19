@@ -9,7 +9,7 @@ and answers, for any problem or reduction step:
 
 * how likely it is that a prover delivers an accepted proof within one, three and seven days,
 * which system is most likely to deliver it,
-* for each system, how likely it is to finish the problem if it takes it on,
+* for each system, how likely it is to solve the problem if it attempts it,
 * what became of the most similar claims,
 * what accepted proofs from the same source turned out to be once reviewed (a new result, a result that
   was already known, or a formal statement that did not say what the problem says).
@@ -59,6 +59,28 @@ site's own choice. The number is therefore the chance of finishing *given that t
 to submit something*: an upper view of what a system can do with a problem, shown next to the solve
 forecast and not in place of it.
 
+If a system attempts a problem, does it solve it?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Whoever runs a prover knows what the public record cannot show: the problems it was pointed at and came
+back from with nothing. Put those in ``data/attempts.csv`` (never committed), one attempt per line:
+
+.. code-block:: text
+
+    node,system,started,outcome
+    Some.problem_id,prover-name,2026-12-01,nothing
+
+with ``outcome`` one of ``solved``, ``submitted`` (something was submitted, the problem was not settled)
+or ``nothing``. The share of logged attempts that led to any submission is then multiplied with the
+finish model:
+
+    P(solved | attempted) = P(something is submitted | attempted) x P(finished | something submitted)
+
+and every problem shows, for each system, the chance that it solves the problem if it attempts it. A
+system with ten or more logged attempts gets its own submission rate; others use the rate of the whole
+log. The rate is shown with its plausible range, because logs are short, and it speaks for problems like
+the ones their owner chose to attempt.
+
 To follow particular systems, name them in ``OPO_FOCUS_SYSTEMS`` (comma-separated, spelled the way
 submitters spell them; a local setting, never part of the code). Every forecast then also shows the
 chance that one of them delivers the proof, the problem list can be sorted by it, and the accuracy page
@@ -78,6 +100,9 @@ Window      Forecast, mean    Solved  Ranked correctly     Calibration error
 3 days      7.5%              10.4%   89%                  2.9 points
 7 days      12.8%             19.5%   88%                  6.8 points
 ==========  ================  ======  ===================  =================
+
+A fourteen-day window is forecast as well. Only the first days of the record can score it yet, so its
+figures on the accuracy page rest on few days from an unusual week.
 
 "Ranked correctly" is the chance that a node that was solved had the higher forecast of a solved and an
 unsolved node. Long-open nodes are forecast closely (open over two weeks: 3.7% forecast against 2.6%

@@ -78,6 +78,11 @@ class Settings(BaseSettings):
         return [name.strip() for name in self.focus_systems.split(",") if name.strip()]
 
     @property
+    def attempts_path(self) -> Path:
+        """The owner's log of attempts, including those that ended with nothing submitted."""
+        return self.data_dir / "attempts.csv"
+
+    @property
     def forecasts_dir(self) -> Path:
         return self.data_dir / "forecasts"
 

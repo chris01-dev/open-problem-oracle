@@ -391,3 +391,36 @@ def test_finish_chances_are_served_from_beside_the_ledger(forecasts, tmp_path):
     assert forecasts.get("/api/forecasts/A.a.R1.H2").json()["finish"] == []
     items = forecasts.get("/api/problems", params={"sort": "finish"}).json()["items"]
     assert items[0]["id"] == "A.a" and abs(items[0]["chance"] - 0.4) < 1e-6
+
+
+def test_an_attempt_log_turns_finishing_into_solving_if_attempted(forecasts, tmp_path):
+    import json
+
+    import pandas as pd
+
+    pd.DataFrame(
+        {
+            "finish:atlas-3": [0.4],
+            "finish:nova-2": [0.6],
+            "id": ["A.a"],
+            "landmark": pd.Timestamp("2026-12-08", tz="UTC"),
+        }
+    ).to_parquet(tmp_path / "finish.parquet", index=False)
+    before = forecasts.get("/api/forecasts/A.a").json()
+    assert before["attempt_log"] is None and all(f["if_attempted"] is None for f in before["finish"])
+    board = json.loads((tmp_path / "scoreboard.json").read_text(encoding="utf-8"))
+    whole = {"attempts": 30, "submitted": 10, "solved": 3, "rate": 0.25, "low": 0.2, "high": 0.5}
+    own = {"attempts": 20, "submitted": 10, "solved": 3, "rate": 0.5, "low": 0.3, "high": 0.7}
+    board["attempts"] = {"all": whole, "systems": {"atlas-3": own}}
+    (tmp_path / "scoreboard.json").write_text(json.dumps(board), encoding="utf-8")
+    import os
+
+    os.utime(tmp_path / "scoreboard.json", (1, (tmp_path / "scoreboard.json").stat().st_mtime + 5))
+    r = forecasts.get("/api/forecasts/A.a").json()
+    assert r["attempt_log"] == whole
+    by = {f["system"]: f for f in r["finish"]}
+    # A system the log knows well uses its own rate; the other falls back on the whole log.
+    assert abs(by["atlas-3"]["if_attempted"] - 0.2) < 1e-6 and by["atlas-3"]["own_log"] is True
+    assert abs(by["nova-2"]["if_attempted"] - 0.15) < 1e-6 and by["nova-2"]["own_log"] is False
+    top = forecasts.get("/api/problems", params={"sort": "finish"}).json()["items"][0]
+    assert top["id"] == "A.a" and abs(top["chance"] - 0.2) < 1e-6

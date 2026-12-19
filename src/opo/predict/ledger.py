@@ -18,7 +18,9 @@ from opo.predict import evaluate as ev
 
 CHAIN = "chain.jsonl"
 GENESIS = "0" * 64
-HORIZONS = (1, 3, 7)
+HORIZONS = (1, 3, 7, 14)
+# The window the headline number and every per-system figure refer to.
+HEADLINE = 7
 # Columns kept beside the forecasts: how long the node had been open, and each system's share.
 EXTRA = ("hours_open",)
 SHARE = "share:"

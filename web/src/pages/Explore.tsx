@@ -21,7 +21,17 @@ const SORTS = [
   ['title', 'Title'],
 ]
 
-function Row({ p, chanceOf, ifTakenOnBy }: { p: ProblemRow; chanceOf?: string; ifTakenOnBy?: string }) {
+function Row({
+  p,
+  chanceOf,
+  ifTakenOnBy,
+  attempted,
+}: {
+  p: ProblemRow
+  chanceOf?: string
+  ifTakenOnBy?: string
+  attempted?: boolean
+}) {
   return (
     <li className="row">
       <div className="row-main">
@@ -47,14 +57,16 @@ function Row({ p, chanceOf, ifTakenOnBy }: { p: ProblemRow; chanceOf?: string; i
             className="row-chance"
             title={
               ifTakenOnBy
-                ? `Chance that ${ifTakenOnBy} finishes it within 7 days once it has submitted work on it`
+                ? attempted
+                  ? `Chance that ${ifTakenOnBy} solves it within 7 days if it attempts it`
+                  : `Chance that ${ifTakenOnBy} finishes it within 7 days once it has submitted work on it`
                 : chanceOf
                   ? `Chance that ${chanceOf} delivers an accepted proof within 7 days`
                   : 'Chance of an accepted proof within 7 days'
             }
           >
             <strong>{percent(p.chance)}</strong>
-            {ifTakenOnBy ? ` if ${ifTakenOnBy} takes it on` : ` in 7 days${chanceOf ? `, by ${chanceOf}` : ''}`}
+            {ifTakenOnBy ? ` if ${ifTakenOnBy} ${attempted ? 'attempts it' : 'takes it on'}` : ` in 7 days${chanceOf ? `, by ${chanceOf}` : ''}`}
           </span>
         )}
         {p.steps > 0 && <Meter done={p.steps - p.open_steps} total={p.steps} label="reduction steps proved" />}
@@ -85,10 +97,11 @@ export default function Explore() {
   const board = useLoad('scoreboard', (s) => api.scoreboard(s))
   const focusNames = board.state === 'ready' ? (board.data.focus?.names ?? []) : []
   const whom = focusNames.length ? anyOf(focusNames) : 'a system'
+  const hasLog = board.state === 'ready' && Boolean(board.data.attempts && 'all' in board.data.attempts)
   const sorts = [
     ...SORTS,
     ...(focusNames.length ? [['focus', `Most likely by ${whom}`]] : []),
-    ['finish', `Most finishable if ${whom} takes it on`],
+    ['finish', hasLog ? `Most solvable if ${whom} attempts it` : `Most finishable if ${whom} takes it on`],
   ]
   const byFocus = params.get('sort') === 'focus' && focusNames.length > 0
   const byFinish = params.get('sort') === 'finish'
@@ -172,7 +185,13 @@ export default function Explore() {
             </p>
             <ul className="rows">
               {data.items.map((p) => (
-                <Row key={p.id} p={p} chanceOf={byFocus ? whom : undefined} ifTakenOnBy={byFinish ? whom : undefined} />
+                <Row
+                  key={p.id}
+                  p={p}
+                  chanceOf={byFocus ? whom : undefined}
+                  ifTakenOnBy={byFinish ? whom : undefined}
+                  attempted={hasLog}
+                />
               ))}
             </ul>
             {data.total > PAGE && (

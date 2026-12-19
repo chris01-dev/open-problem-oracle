@@ -21,7 +21,12 @@ import pandas as pd
 from opo.store import asof
 from opo.store.warehouse import Warehouse
 
-HORIZONS = {"1d": timedelta(days=1), "3d": timedelta(days=3), "7d": timedelta(days=7)}
+HORIZONS = {
+    "1d": timedelta(days=1),
+    "3d": timedelta(days=3),
+    "7d": timedelta(days=7),
+    "14d": timedelta(days=14),
+}
 SYMBOLS = {
     "forall": "∀",
     "exists": "∃",

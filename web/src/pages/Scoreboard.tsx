@@ -4,7 +4,12 @@ import { Gauge } from '../components/Forecast'
 import { anyOf, count, dateTime, percent, shortDate } from '../format'
 import { useLoad } from '../hooks'
 
-const WITHIN: Record<string, string> = { '1': 'Within a day', '3': 'Within 3 days', '7': 'Within 7 days' }
+const WITHIN: Record<string, string> = {
+  '1': 'Within a day',
+  '3': 'Within 3 days',
+  '7': 'Within 7 days',
+  '14': 'Within 14 days',
+}
 
 function Pair({ solved, forecast }: { solved: number; forecast: number }) {
   return (
@@ -222,6 +227,51 @@ function Focus({ board }: { board: Board }) {
   )
 }
 
+function Attempts({ board }: { board: Board }) {
+  const a = board.attempts
+  if (!a || !('all' in a)) return null
+  const names = new Map((board.profiles ?? []).map((p) => [p.system, p.name]))
+  const rows: [string, typeof a.all][] = [
+    ['Whole log', a.all],
+    ...Object.entries(a.systems).map(([system, rate]): [string, typeof a.all] => [names.get(system) ?? system, rate]),
+  ]
+  return (
+    <Section title="Your attempt log" aside={<span className="muted">kept on this machine only</span>}>
+      <p className="muted small">
+        The public record cannot show an attempt that ended with nothing submitted; your log can. Its
+        submission rate is multiplied with the chance of finishing to give the chance of solving a problem if
+        it is attempted.
+      </p>
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Attempts by</th>
+            <th className="num">Attempts</th>
+            <th className="num">Led to a submission</th>
+            <th className="num">Solved</th>
+            <th className="num">Submission rate used</th>
+            <th className="num">Plausible range</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([name, r]) => (
+            <tr key={name}>
+              <td>{name}</td>
+              <td className="num">{count(r.attempts)}</td>
+              <td className="num">{count(r.submitted)}</td>
+              <td className="num">{count(r.solved)}</td>
+              <td className="num">{percent(r.rate)}</td>
+              <td className="num">
+                {percent(r.low)} to {percent(r.high)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Section>
+  )
+}
+
 function Finish({ board }: { board: Board }) {
   const f = board.finish
   if (!f || !('n' in f)) return null
@@ -269,7 +319,7 @@ function Finish({ board }: { board: Board }) {
 }
 
 function Page({ board }: { board: Board }) {
-  const longest = Object.keys(board.horizons).at(-1)
+  const longest = '7' in board.horizons ? '7' : Object.keys(board.horizons).at(-1)
   const row = longest ? board.horizons[longest] : null
   if (!row || !longest) return <p className="muted pad">No forecast window has closed yet.</p>
   return (
@@ -301,6 +351,7 @@ function Page({ board }: { board: Board }) {
         <Ages row={row} />
       </Section>
       <Finish board={board} />
+      <Attempts board={board} />
       <Focus board={board} />
       <Section
         title="Which system delivers the proof (within a day)"

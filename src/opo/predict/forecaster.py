@@ -44,7 +44,7 @@ ZERO_WHEN_OLDER = ("pulls_last_day",)
 
 @dataclass(frozen=True)
 class ForecastConfig:
-    horizons: tuple[int, ...] = (1, 3, 7)
+    horizons: tuple[int, ...] = (1, 3, 7, 14)
     trees: int = 300
     learning_rate: float = 0.05
     leaves: int = 63

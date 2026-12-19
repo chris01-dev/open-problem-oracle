@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from opo.predict import dataset, engagement, neighbours, solvers
+from opo.predict import attempts, dataset, engagement, neighbours, solvers
 from opo.predict import evaluate as ev
 from opo.predict.forecaster import DAY, ForecastConfig, HazardForecaster
 from opo.predict.ledger import HORIZONS, SHARE, Ledger
@@ -267,6 +267,7 @@ def run(
     refresh: bool = False,
     progress=None,
     focus: list[str] | None = None,
+    attempt_log: Path | None = None,
 ) -> dict:
     """Replay the past, record today, score what has closed. Returns the scoreboard."""
     config = config or ForecastConfig()
@@ -328,6 +329,8 @@ def run(
     board["latest"] = newest.isoformat() if newest is not None else None
     board["neighbour_evidence"] = graph_path.exists()
     board["finish"] = score_finish(engagement.backtest(started, record.columns), record)
+    logged = attempts.read_log(attempt_log) if attempt_log is not None else pd.DataFrame()
+    board["attempts"] = attempts.submission_rates(logged, record.columns) if len(logged) else {}
     board["profiles"] = solvers.profiles(record, w.con.execute(solvers.FACTS_SQL).df(), pd.Timestamp(end))
     group = solvers.resolve(focus or [], record.columns)
     board["focus"] = score_group(forecasts, record, end, group) if group and not forecasts.empty else None
