@@ -134,6 +134,40 @@ def test_level_is_set_per_age_band():
         ].mean()
 
     banded = gaps(CFG)
-    single = gaps(ForecastConfig(trees=40, leaves=15, min_leaf=20, min_train_days=2, level_trust=1e12))
+    single = gaps(
+        ForecastConfig(trees=40, leaves=15, min_leaf=20, min_train_days=2, level_trust=1e12, memory_days=0)
+    )
     assert abs(banded[0]) < 0.04 and abs(banded[1]) < 0.03
     assert abs(banded[1]) < abs(single[1])
+
+
+def test_small_groups_are_corrected_from_several_days():
+    """A source whose old problems are never solved is pulled down once several days say so."""
+    rng = np.random.default_rng(5)
+    frame = record(days=6)
+    frame["hours_with_target"] = rng.uniform(200, 600, len(frame))
+    frame["kind"] = pd.Categorical(["problem"] * len(frame))
+    frame["source"] = pd.Categorical(np.where(rng.random(len(frame)) < 0.1, "hard list", "everyday"))
+    frame["pulls_opened"] = rng.integers(0, 3, len(frame))
+    known, today = frame[frame["landmark"].dt.day <= 5], frame[frame["landmark"].dt.day == 6]
+    plain = HazardForecaster(CFG).fit_with_level(known)
+    assert set(plain.residuals.columns) == {"g0", "g1", "p", "y"}
+    hard = plain.residuals["g0"] == "hard list|old|problem"
+    assert hard.sum() > 50 and plain.residuals.loc[hard, "y"].sum() > 0
+    # Six earlier mornings on which that source was forecast like the rest and nothing in it was solved.
+    earlier = plain.residuals.copy()
+    earlier.loc[hard, "y"] = 0
+    taught = HazardForecaster(CFG).fit_with_level(known, [earlier] * 6)
+    mine = (today["source"] == "hard list").to_numpy()
+    before, after = plain.forecast(today)["p_7d"], taught.forecast(today)["p_7d"]
+    assert after[mine].mean() < before[mine].mean() / 2
+    assert abs(after[~mine].mean() - before[~mine].mean()) < 0.02
+    # Only the newest days are remembered.
+    forgetful = HazardForecaster(
+        ForecastConfig(trees=40, leaves=15, min_leaf=20, min_train_days=2, memory_days=1)
+    )
+    forgetful.fit_with_level(known, [earlier] * 6)
+    assert np.allclose(
+        forgetful.forecast(today)["p_7d"],
+        HazardForecaster(forgetful.config).fit_with_level(known).forecast(today)["p_7d"],
+    )

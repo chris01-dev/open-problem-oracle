@@ -66,7 +66,11 @@ def attach_systems(frame: pd.DataFrame, record: solvers.SolverRecord) -> pd.Data
 
 
 def forecast_day(
-    frame: pd.DataFrame, record: solvers.SolverRecord, day: pd.Timestamp, config: ForecastConfig
+    frame: pd.DataFrame,
+    record: solvers.SolverRecord,
+    day: pd.Timestamp,
+    config: ForecastConfig,
+    memory: list[pd.DataFrame] | None = None,
 ) -> pd.DataFrame | None:
     """Forecast one landmark from what was settled by its morning; nothing if there is too little history."""
     known = frame[(frame["landmark"] + DAY <= day) & frame["solved_1d"].notna()]
@@ -75,7 +79,10 @@ def forecast_day(
     today = frame[frame["landmark"] == day]
     if today.empty:
         return None
-    made = HazardForecaster(config).fit_with_level(known).forecast(today)
+    forecaster = HazardForecaster(config).fit_with_level(known, memory)
+    if memory is not None and forecaster.residuals is not None:
+        memory.append(forecaster.residuals)
+    made = forecaster.forecast(today)
     made["hours_open"] = today["hours_with_target"].to_numpy()
     shares = solvers.ShareModel(record.columns, seed=config.seed).fit(known).shares(today)
     for system in record.columns:
@@ -199,13 +206,14 @@ def run(
         shutil.rmtree(replay_dir)
     replay = Ledger(replay_dir)
     newest = days[-1] if days else None
+    memory: list[pd.DataFrame] = []
     for i, day in enumerate(days):
         if progress:
             progress(i + 1, len(days))
         is_newest = day == newest and frame.loc[frame["landmark"] == day, "solved_1d"].isna().all()
+        made = forecast_day(frame, record, day, config, memory)
         if is_newest and live.has(day.to_pydatetime()):
             continue
-        made = forecast_day(frame, record, day, config)
         if made is None:
             continue
         if is_newest:
