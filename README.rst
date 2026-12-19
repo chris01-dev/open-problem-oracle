@@ -4,26 +4,73 @@ Open-problem oracle
 Triage for open mathematical problems.
 
 `Left to Solve <https://lefttosolve.com>`_ lists tens of thousands of formal problems and records every
-machine-checked proof submitted against them. This project reads that public record and answers, for any
-problem or reduction step:
+machine-checked proof that automated provers submit against them. This project reads that public record
+and answers, for any problem or reduction step:
 
-* how likely it is to get an accepted proof in the next days,
-* how likely its formal statement is to be mis-stated,
-* how likely the result is already known,
-* which open leaf of a reduction tree is worth the most,
+* how likely it is that a prover delivers an accepted proof within one, three and seven days,
+* which system is most likely to deliver it,
+* what became of the most similar claims,
+* what accepted proofs from the same source turned out to be once reviewed (a new result, a result that
+  was already known, or a formal statement that did not say what the problem says).
 
-and shows the evidence behind each number: similar problems and how they ended, related hypotheses,
-library lemmas and review verdicts.
+Every forecast is recorded before its outcome exists and scored afterwards, and the interface shows the
+score next to the number: of all earlier forecasts of this size, how many came true.
 
-Two parts do the work. A retrieval layer indexes problems, formal statements, reductions, proofs and
-reviews, with every item stamped by the time it became true, so the index can be queried as it stood on
-any past day. A prediction layer turns retrieved evidence and problem metadata into calibrated forecasts,
-and every forecast is logged and scored once the outcome is known.
+Two parts do the work. A retrieval layer indexes the formal claims, with every item stamped by the time
+it became true, so the index can be queried as it stood on any past day. A prediction layer turns problem
+facts, activity and the fate of similar claims into forecasts that are checked forward in time.
 
-Status
-------
+Forecasts
+---------
 
-The data layer is in place. Retrieval comes next, then forecasts and the interface.
+The solve forecast is a daily rate compounded over the days ahead (``opo.predict.forecaster``):
+
+* a gradient-boosted model of "falls within a day", fitted on rows that only know their own past;
+* a level correction refitted every morning on the newest day whose outcome is known, held out of the
+  fit, with a further shift per age band and kind;
+* for long-open nodes, a correction per source and per number of attempts, learned from a week of
+  forecasts made before their outcomes;
+* a survival product for the three- and seven-day windows;
+* a split of the chance between the systems that deliver proofs, from who has work open on the node
+  (``opo.predict.solvers``). System names are grouped by spelling rules only; no system is named in the
+  code. The split describes delivery under the present deployment of each system, not what a system could
+  do if pointed at a node: failed attempts leave no public trace.
+
+``opo forecast`` replays every past day as it would have been forecast that morning, records today's
+forecast in a hash-chained ledger and writes the scoreboard. On the first 23 days of the record
+(about a million scored forecasts):
+
+==========  ================  ======  ===================  =================
+Window      Forecast, mean    Solved  Ranked correctly     Calibration error
+==========  ================  ======  ===================  =================
+1 day       3.4%              3.9%    90%                  0.6 points
+3 days      7.6%              10.4%   89%                  2.8 points
+7 days      12.9%             19.5%   87%                  6.6 points
+==========  ================  ======  ===================  =================
+
+"Ranked correctly" is the chance that a node that was solved had the higher forecast of a solved and an
+unsolved node. Long-open nodes are forecast closely (open over two weeks: 3.7% forecast against 2.6%
+solved within seven days). Fresh nodes are under-forecast at three and seven days: in the first week of
+the record waves of new problems were solved faster than anything before them. The accuracy page shows
+all of this by day, by forecast size, by age and by system.
+
+What was tried and dropped, because it measured worse forward in time: models fitted directly on
+multi-day outcomes, corrections of the multi-day forecasts from older recorded forecasts, and a forecast
+of the review outcome of an accepted proof (ranking 0.66 to 0.69, level off by thirty points, since
+reviews arrive in batches). The interface shows the per-source review record instead.
+
+One trap is worth naming. The catalogue is a snapshot of today, and some of its fields are rewritten
+after a problem is solved (its status turns to "known", its discussion count grows). Using them as
+features leaks the outcome; a test now forbids it.
+
+Retrieval
+---------
+
+Formal claims are embedded and indexed with a keyword index over identifier-aware tokens; a query runs
+both, fuses the two rankings and can have a second model reread the best candidates. Queries are scored
+on questions whose answers come from the warehouse and appeared after a cut-off day (``opo evaluate``).
+The same embeddings link every claim to its nearest claims (``opo neighbours``); how those neighbours
+fared, as of each morning, is evidence in the forecast and is listed on every problem page.
 
 Data layer
 ----------
@@ -76,6 +123,17 @@ Build the warehouse (the first run takes a while; later runs only fetch what cha
     uv run opo mirror                    # commit log and files
     uv run opo build --lookups 5000      # load, parse, derive the timeline
     uv run opo quality                   # completeness and consistency report
+
+Index the claims, link similar ones, forecast and score (the embedding model needs a GPU; forecasts work
+without the index, with less evidence):
+
+.. code-block:: sh
+
+    uv sync --extra index
+    uv run opo index --kinds claim       # embeddings and keyword index
+    uv run opo neighbours                # nearest claims of every claim
+    uv run opo forecast                  # replay, today's forecast, scoreboard
+    uv run opo evaluate                  # retrieval scores on later questions
 
 Run the API and the web interface:
 
