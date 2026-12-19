@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     site_url: str = "https://lefttosolve.com"
     source_repo: str = "lefttosolve2/open-math-agents"
     user_agent: str = "opo/0.1"
+    # Optional. Without a token GitHub allows 60 requests an hour, which is too few for pull-request history.
+    github_token: str | None = None
+    github_spacing: float = 0.8
     # Seconds between requests to the site; bounds the load of a full catalogue snapshot.
     request_spacing: float = 1.2
     catalogue_page_size: int = 200
@@ -25,6 +28,14 @@ class Settings(BaseSettings):
     @property
     def snapshots_dir(self) -> Path:
         return self.data_dir / "snapshots"
+
+    @property
+    def pulls_dir(self) -> Path:
+        return self.data_dir / "pulls"
+
+    @property
+    def mirror_dir(self) -> Path:
+        return self.data_dir / "mirror"
 
     @property
     def warehouse_path(self) -> Path:

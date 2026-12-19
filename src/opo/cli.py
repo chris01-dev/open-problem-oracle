@@ -66,6 +66,21 @@ def snapshot_site_cmd() -> None:
     typer.echo(f"{snap.path}  {json.dumps(snap.manifest['meta'])}")
 
 
+@snapshot_app.command("reviews")
+def snapshot_reviews_cmd() -> None:
+    """Take a snapshot of the review verdicts."""
+    from opo.ingest.github import GitHub
+    from opo.ingest.http import Fetcher
+    from opo.ingest.reviews import snapshot_reviews
+    from opo.ingest.snapshots import SnapshotStore
+
+    s = get_settings()
+    s.ensure_dirs()
+    with Fetcher(s.user_agent, spacing=s.github_spacing) as fetcher:
+        snap = snapshot_reviews(s, GitHub(fetcher, s.github_token), SnapshotStore(s.snapshots_dir))
+    typer.echo(f"{snap.path}  {json.dumps(snap.manifest['meta'])}")
+
+
 @snapshot_app.command("list")
 def snapshot_list() -> None:
     """List stored snapshots."""
@@ -93,6 +108,33 @@ def snapshot_verify() -> None:
             failed += len(bad)
             typer.echo(f"{'FAIL' if bad else 'ok  '} {snap.path} {' '.join(bad)}")
     raise typer.Exit(1 if failed else 0)
+
+
+@app.command()
+def pulls(
+    max_pages: int | None = typer.Option(None, help="Stop after this many pages; the next run resumes."),
+) -> None:
+    """Bring the pull-request log up to date (first run walks the whole history)."""
+    from opo.ingest.github import GitHub
+    from opo.ingest.http import Fetcher
+    from opo.ingest.pulls import PullLog
+
+    s = get_settings()
+    s.ensure_dirs()
+    if not s.github_token:
+        typer.echo(
+            "OPO_GITHUB_TOKEN is not set; GitHub allows only 60 requests an hour without it.", err=True
+        )
+
+    def progress(phase: str, page: int, mark: int) -> None:
+        if page % 25 == 0:
+            typer.echo(f"{phase}: page {page} ({mark})")
+
+    with Fetcher(s.user_agent, spacing=s.github_spacing) as fetcher:
+        state = PullLog(s.pulls_dir).sync(
+            GitHub(fetcher, s.github_token), s.source_repo, max_pages=max_pages, progress=progress
+        )
+    typer.echo(json.dumps(state))
 
 
 if __name__ == "__main__":
