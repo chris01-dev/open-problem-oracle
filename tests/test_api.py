@@ -368,3 +368,26 @@ def test_evidence_from_similar_claims(client, world, tmp_path):
         ("mo-1", "flagged", "maintainer")
     ]
     assert ChunkIndex.reader(tmp_path / "nowhere", embedder.name) is None
+
+
+def test_finish_chances_are_served_from_beside_the_ledger(forecasts, tmp_path):
+    import pandas as pd
+
+    beside = pd.DataFrame(
+        {
+            "finish:atlas-3": [0.4, None],
+            "finish:nova-2": [0.6, None],
+            "id": ["A.a", "A.a.R1.H2"],
+            "landmark": pd.Timestamp("2026-12-08", tz="UTC"),
+        }
+    )
+    beside.to_parquet(tmp_path / "finish.parquet", index=False)
+    r = forecasts.get("/api/forecasts/A.a").json()
+    # The focus system comes first even though another has the higher chance.
+    assert [(f["system"], f["focus"], round(f["chance"], 2)) for f in r["finish"]] == [
+        ("atlas-3", True, 0.4),
+        ("nova-2", False, 0.6),
+    ]
+    assert forecasts.get("/api/forecasts/A.a.R1.H2").json()["finish"] == []
+    items = forecasts.get("/api/problems", params={"sort": "finish"}).json()["items"]
+    assert items[0]["id"] == "A.a" and abs(items[0]["chance"] - 0.4) < 1e-6

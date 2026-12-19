@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from opo.predict import dataset, neighbours, solvers
+from opo.predict import dataset, engagement, neighbours, solvers
 from opo.predict import evaluate as ev
 from opo.predict.forecaster import DAY, ForecastConfig, HazardForecaster
 from opo.predict.ledger import HORIZONS, SHARE, Ledger
@@ -30,6 +30,7 @@ AGES = (
 )
 MIN_SCORED = 50
 GRAPH = "neighbours.npz"
+FINISH_FILE = "finish.parquet"
 
 
 def all_landmarks(w: Warehouse, end: datetime) -> list[datetime]:
@@ -165,6 +166,36 @@ def score_group(
     return out
 
 
+def score_finish(made: pd.DataFrame, record: solvers.SolverRecord) -> dict:
+    """How the chance of finishing a problem once taken on has matched what happened, from the replay."""
+    if made.empty or made[engagement.LABEL].nunique() < 2:
+        return {}
+    y = made[engagement.LABEL].astype(int).to_numpy()
+    p = made["forecast"].to_numpy(dtype=float)
+    plain = made["by_system"].to_numpy(dtype=float)
+    systems = []
+    for system, part in made.groupby("system"):
+        if len(part) >= MIN_SCORED:
+            systems.append(
+                {
+                    "system": system,
+                    "name": record.names.get(system, system),
+                    "starts": len(part),
+                    "finished": float(part[engagement.LABEL].mean()),
+                    "forecast": float(part["forecast"].mean()),
+                }
+            )
+    return {
+        **_summary(y, p),
+        "window_days": engagement.WINDOW_DAYS,
+        "days": int(made["landmark"].nunique()),
+        "brier_of_system_averages": float(ev.scores(y, plain)["brier"]),
+        "auc_of_system_averages": float(ev.scores(y, plain)["auc"]),
+        "bins": _bins(y, p),
+        "systems": sorted(systems, key=lambda row: -row["starts"]),
+    }
+
+
 def scoreboard(forecasts: pd.DataFrame, record: solvers.SolverRecord, known_until: datetime) -> dict:
     """Everything the scoreboard page shows, from recorded forecasts whose windows have closed."""
     known_until = pd.Timestamp(known_until)
@@ -248,6 +279,8 @@ def run(
         frame = pd.concat(
             [frame, neighbours.features(graph, neighbours.read_history(w, graph), frame)], axis=1
         )
+    problems = w.con.execute("SELECT id, target_at, solved_at FROM nodes WHERE kind = 'problem'").df()
+    started = engagement.with_rows(engagement.engagements(record, problems, end), frame, record.columns)
     frame = attach_systems(frame, record)
     days = [pd.Timestamp(d) for d in sorted(frame["landmark"].unique())]
     live, replay_dir = Ledger(folder / "live"), folder / "replay"
@@ -261,11 +294,23 @@ def run(
             progress(i + 1, len(days))
         is_newest = day == newest and frame.loc[frame["landmark"] == day, "solved_1d"].isna().all()
         made = forecast_day(frame, record, day, config, memory)
+        finish = None
+        if is_newest:
+            finisher = engagement.fitted(started, record.columns, day)
+            today = frame[(frame["landmark"] == day) & (frame["kind"] == "problem")]
+            if finisher is not None and not today.empty:
+                finish = finisher.for_systems(today, record.columns)
+                # Also kept beside the ledger, so a day recorded before this existed can still show it.
+                beside = finish.assign(id=today["id"].to_numpy(), landmark=day)
+                beside.to_parquet(folder / "finish.parquet.partial", index=False)
+                (folder / "finish.parquet.partial").replace(folder / FINISH_FILE)
         if is_newest and live.has(day.to_pydatetime()):
             continue
         if made is None:
             continue
         if is_newest:
+            if finish is not None:
+                made = made.join(finish)
             live.append(made, day.to_pydatetime())
         else:
             replay.append(made, day.to_pydatetime(), made_at=end, note="replay")
@@ -282,6 +327,7 @@ def run(
     board["systems_named"] = {key: record.names.get(key, key) for key in record.columns}
     board["latest"] = newest.isoformat() if newest is not None else None
     board["neighbour_evidence"] = graph_path.exists()
+    board["finish"] = score_finish(engagement.backtest(started, record.columns), record)
     board["profiles"] = solvers.profiles(record, w.con.execute(solvers.FACTS_SQL).df(), pd.Timestamp(end))
     group = solvers.resolve(focus or [], record.columns)
     board["focus"] = score_group(forecasts, record, end, group) if group and not forecasts.empty else None

@@ -222,6 +222,52 @@ function Focus({ board }: { board: Board }) {
   )
 }
 
+function Finish({ board }: { board: Board }) {
+  const f = board.finish
+  if (!f || !('n' in f)) return null
+  return (
+    <Section
+      title="If a system takes a problem on, does it finish it?"
+      aside={<span className="muted">bars share one scale</span>}
+    >
+      <p className="muted small">
+        A system takes a problem on when it first submits anything in the problem's tree. Of {count(f.n)} such
+        starts over {f.days} days, scored with a model that only knew windows already closed: forecast{' '}
+        {percent(f.forecast)}, finished within {f.window_days} days {percent(f.solved)}, ranked correctly{' '}
+        {percent(f.auc)} (a table of each system's average alone: {percent(f.auc_of_system_averages)}).
+      </p>
+      <table className="table">
+        <thead>
+          <tr>
+            <th>System</th>
+            <th className="num">Starts scored</th>
+            <th className="num">Forecast, average</th>
+            <th className="num">Finished</th>
+            <th>Finished against forecast</th>
+          </tr>
+        </thead>
+        <tbody>
+          {f.systems.map((s) => (
+            <tr key={s.system} className={board.focus?.systems.includes(s.system) ? 'row-focus' : undefined}>
+              <td>{s.name}</td>
+              <td className="num">{count(s.starts)}</td>
+              <td className="num">{percent(s.forecast)}</td>
+              <td className="num">{percent(s.finished)}</td>
+              <td>
+                <Gauge
+                  value={s.finished}
+                  mark={s.forecast}
+                  label={`${s.name}: finished ${percent(s.finished)}, forecast ${percent(s.forecast)}`}
+                />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Section>
+  )
+}
+
 function Page({ board }: { board: Board }) {
   const longest = Object.keys(board.horizons).at(-1)
   const row = longest ? board.horizons[longest] : null
@@ -254,6 +300,7 @@ function Page({ board }: { board: Board }) {
       <Section title={`By how long the node had been open (${(WITHIN[longest] ?? '').toLowerCase()})`}>
         <Ages row={row} />
       </Section>
+      <Finish board={board} />
       <Focus board={board} />
       <Section
         title="Which system delivers the proof (within a day)"

@@ -863,3 +863,7 @@ summary:focus-visible {
   background: var(--panel);
   font-size: 0.82rem;
 }
+
+.forecast-systems .is-focus .forecast-system {
+  font-weight: 650;
+}

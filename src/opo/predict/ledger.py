@@ -22,6 +22,8 @@ HORIZONS = (1, 3, 7)
 # Columns kept beside the forecasts: how long the node had been open, and each system's share.
 EXTRA = ("hours_open",)
 SHARE = "share:"
+# Each system's chance of finishing a problem it takes on.
+FINISH = "finish:"
 
 
 @dataclass(frozen=True)
@@ -77,7 +79,7 @@ class Ledger:
         made_at = made_at or datetime.now(UTC)
         name = f"{landmark.astimezone(UTC).strftime('%Y%m%dT%H%M%SZ')}.parquet"
         columns = ["id", "raw_1d", *[f"p_{h}d" for h in HORIZONS if f"p_{h}d" in forecasts]]
-        columns += [c for c in forecasts.columns if c in EXTRA or c.startswith(SHARE)]
+        columns += [c for c in forecasts.columns if c in EXTRA or c.startswith((SHARE, FINISH))]
         forecasts[columns].sort_values("id").reset_index(drop=True).to_parquet(self.root / name, index=False)
         chain = self.entries()
         entry = Entry(

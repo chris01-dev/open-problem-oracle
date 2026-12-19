@@ -9,6 +9,7 @@ and answers, for any problem or reduction step:
 
 * how likely it is that a prover delivers an accepted proof within one, three and seven days,
 * which system is most likely to deliver it,
+* for each system, how likely it is to finish the problem if it takes it on,
 * what became of the most similar claims,
 * what accepted proofs from the same source turned out to be once reviewed (a new result, a result that
   was already known, or a formal statement that did not say what the problem says).
@@ -36,6 +37,28 @@ The solve forecast is a daily rate compounded over the days ahead (``opo.predict
   code. The split describes delivery under the present deployment of each system, not what a system could
   do if pointed at a node: failed attempts leave no public trace.
 
+If a system takes a problem on, does it finish it?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The solve forecast mixes two things: whether anyone gets round to a problem and whether they succeed once
+they do. ``opo.predict.engagement`` separates out the second for each system, as far as the public record
+allows. A system *takes a problem on* the first time it submits anything in the problem's tree while it is
+open (a proof, a reduction, a step, or a pull request later closed unmerged) and *finishes* if the problem
+is then solved within seven days with that system credited. Only about one start in sixteen is an
+immediate success; the rest are reductions that may or may not close and attempts that are turned down.
+
+A model of that outcome, given the problem and the system, was tested walking forward (4,306 starts over
+six days, each scored by a model that only knew windows already closed): 19% forecast against 21%
+finished, ranked correctly 78% of the time, against 62% for a table of each system's average. Two details
+matter. A window takes a week to close, so the model is always asked about problems a week older than any
+it learned from; features that count hours are left out, and the level is anchored to all closed windows.
+And levels per system are uneven where a system's form changed inside that week.
+
+What this cannot see is an attempt that ends with nothing submitted. Those records are private by the
+site's own choice. The number is therefore the chance of finishing *given that the system got far enough
+to submit something*: an upper view of what a system can do with a problem, shown next to the solve
+forecast and not in place of it.
+
 To follow particular systems, name them in ``OPO_FOCUS_SYSTEMS`` (comma-separated, spelled the way
 submitters spell them; a local setting, never part of the code). Every forecast then also shows the
 chance that one of them delivers the proof, the problem list can be sorted by it, and the accuracy page
@@ -51,9 +74,9 @@ forecast in a hash-chained ledger and writes the scoreboard. On the first 23 day
 ==========  ================  ======  ===================  =================
 Window      Forecast, mean    Solved  Ranked correctly     Calibration error
 ==========  ================  ======  ===================  =================
-1 day       3.4%              3.9%    90%                  0.6 points
-3 days      7.6%              10.4%   89%                  2.8 points
-7 days      12.9%             19.5%   87%                  6.6 points
+1 day       3.4%              3.9%    90%                  0.7 points
+3 days      7.5%              10.4%   89%                  2.9 points
+7 days      12.8%             19.5%   88%                  6.8 points
 ==========  ================  ======  ===================  =================
 
 "Ranked correctly" is the chance that a node that was solved had the higher forecast of a solved and an

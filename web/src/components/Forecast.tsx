@@ -98,6 +98,25 @@ export function ForecastCard({
           />
         </div>
       )}
+      {forecast.finish.length > 0 && (
+        <>
+          <h3>If a system takes it on</h3>
+          <ul className="forecast-systems">
+            {forecast.finish.slice(0, 6).map((f) => (
+              <li key={f.system} className={f.focus ? 'is-focus' : undefined}>
+                <span className="forecast-system">{f.name}</span>
+                <Gauge value={f.chance} label={`${f.name}: ${percent(f.chance)} chance of finishing it`} />
+                <span className="num">{percent(f.chance)}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="muted small">
+            Chance that the system finishes the problem within 7 days once it has submitted any work on it,
+            judged from how its earlier starts on problems like this one ended. Attempts that end with nothing
+            submitted are not public, so this is an upper view of what a system can do with the problem.
+          </p>
+        </>
+      )}
       {forecast.systems.length > 0 && (
         <>
           <h3>Most likely to deliver it</h3>

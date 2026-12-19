@@ -105,13 +105,13 @@ def problems(
     source: str | None = None,
     field: str | None = None,
     state: str | None = Query(None, pattern="^(open|solved|no_target)$"),
-    sort: str = Query("recent", pattern="^(recent|active|title|steps|likely|focus)$"),
+    sort: str = Query("recent", pattern="^(recent|active|title|steps|likely|focus|finish)$"),
     limit: int = Query(30, ge=1, le=200),
     offset: int = Query(0, ge=0),
     con: duckdb.DuckDBPyConnection = Depends(get_con),
     store: ForecastStore = Depends(get_store),
 ) -> dict:
-    chances = store.chances(focus=sort == "focus")
+    chances = store.finish_chances() if sort == "finish" else store.chances(focus=sort == "focus")
     return queries.list_problems(con, q, kind, source, field, state, sort, limit, offset, chances)
 
 

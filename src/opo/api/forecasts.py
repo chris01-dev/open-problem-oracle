@@ -10,7 +10,7 @@ from typing import Any
 
 import pandas as pd
 
-from opo.predict.ledger import HORIZONS, SHARE, Ledger
+from opo.predict.ledger import FINISH, HORIZONS, SHARE, Ledger
 from opo.predict.neighbours import Graph
 
 GRAPH = "neighbours.npz"
@@ -24,7 +24,7 @@ class ForecastStore:
         self._frame: pd.DataFrame | None = None
         self._meta: dict[str, Any] = {}
         self._board: dict[str, Any] | None = None
-        self._stamp: tuple[float, float] | None = None
+        self._stamp: tuple[float, ...] | None = None
         self._graph: Graph | None = None
         self._graph_stamp = 0.0
         self._position: dict[str, int] = {}
@@ -39,6 +39,7 @@ class ForecastStore:
                 self._mtime(self.folder / "replay" / "chain.jsonl"),
             ),
             self._mtime(self.folder / "scoreboard.json"),
+            self._mtime(self.folder / "finish.parquet"),
         )
         if stamp == self._stamp:
             return
@@ -55,6 +56,18 @@ class ForecastStore:
             except (OSError, ValueError):
                 # A run is rewriting this ledger right now; keep what was loaded before and look again.
                 return
+        beside = self.folder / "finish.parquet"
+        if frame is not None and beside.exists():
+            try:
+                extra = pd.read_parquet(beside)
+            except (OSError, ValueError):
+                return
+            # Only for the day the forecasts are for, and only what the ledger entry does not carry.
+            if not extra.empty and str(pd.Timestamp(extra["landmark"].iloc[0])) == str(
+                pd.Timestamp(meta["landmark"])
+            ):
+                extra = extra.drop(columns=["landmark"]).set_index("id")
+                frame = frame.join(extra[[c for c in extra.columns if c not in frame.columns]])
         board = self.folder / "scoreboard.json"
         loaded = None
         if board.exists():
@@ -75,6 +88,22 @@ class ForecastStore:
         if self._frame is None:
             return []
         return [f"{SHARE}{g}" for g in group if f"{SHARE}{g}" in self._frame.columns]
+
+    def finish_chances(self) -> pd.DataFrame | None:
+        """Node id and the best chance, among the focus systems, of finishing the problem if taken on.
+
+        With no focus systems set, the best among all systems.
+        """
+        self._refresh()
+        if self._frame is None:
+            return None
+        group = ((self._board or {}).get("focus") or {}).get("systems") or []
+        columns = [f"{FINISH}{g}" for g in group if f"{FINISH}{g}" in self._frame.columns]
+        columns = columns or [c for c in self._frame.columns if c.startswith(FINISH)]
+        if not columns:
+            return None
+        best = self._frame[columns].max(axis=1).rename("chance")
+        return best.dropna().reset_index()
 
     def chances(self, focus: bool = False) -> pd.DataFrame | None:
         """Node id and seven-day chance of everything forecast in the latest run.
@@ -132,6 +161,18 @@ class ForecastStore:
                 "share": share,
                 "horizons": [{"days": h["days"], "chance": h["chance"] * share} for h in horizons],
             }
+        group = set(((self._board or {}).get("focus") or {}).get("systems") or [])
+        finish = [
+            {
+                "system": column[len(FINISH) :],
+                "name": names.get(column[len(FINISH) :], column[len(FINISH) :]),
+                "chance": float(row[column]),
+                "focus": column[len(FINISH) :] in group,
+            }
+            for column in self._frame.columns
+            if column.startswith(FINISH) and not pd.isna(row[column])
+        ]
+        finish.sort(key=lambda f: (not f["focus"], -f["chance"]))
         hours = row.get("hours_open")
         return {
             **self._meta,
@@ -140,6 +181,7 @@ class ForecastStore:
             "horizons": horizons,
             "systems": systems[:SYSTEMS_SHOWN],
             "focus": focus,
+            "finish": finish,
         }
 
     def similar(self, node_id: str, limit: int = 8) -> list[dict[str, Any]] | None:

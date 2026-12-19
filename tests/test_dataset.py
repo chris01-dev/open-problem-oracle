@@ -63,8 +63,10 @@ def test_a_solved_node_never_appears_after_it_fell(world):
 def test_no_catalogue_field_that_is_rewritten_after_a_solve(world):
     """The catalogue is today's snapshot: its status, scores and counters must never become features."""
     frame = rows_at(world, datetime(2026, 12, 3, tzinfo=UTC))
-    rewritten = {"catalogue_kind", "forum_posts", "difficulty", "level", "fame", "erdos_state", "category"}
+    rewritten = {"catalogue_kind", "forum_posts", "difficulty", "level", "fame", "erdos_state"}
     assert not rewritten & set(frame.columns)
+    # The listing category is fixed when a problem is listed, and is the one catalogue label that is read.
+    assert "listed_as" in frame.columns and str(frame["listed_as"].dtype) == "category"
 
 
 def test_closing_distance_of_a_node_with_reductions(world):

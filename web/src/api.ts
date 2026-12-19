@@ -118,6 +118,7 @@ export type Forecast = {
   horizons: { days: number; chance: number; track: Track | null }[]
   systems: { system: string; name: string; share: number; chance: number }[]
   focus: { names: string[]; share: number; horizons: { days: number; chance: number }[] } | null
+  finish: { system: string; name: string; chance: number; focus: boolean }[]
 }
 export type NodeFacts = {
   id: string
@@ -189,7 +190,22 @@ export type SystemProfile = {
   known: number
   misstated: number
 }
+export type FinishScore = {
+  n: number
+  solved: number
+  forecast: number
+  auc: number
+  brier: number
+  calibration_error: number
+  window_days: number
+  days: number
+  brier_of_system_averages: number
+  auc_of_system_averages: number
+  bins: ScoreBin[]
+  systems: { system: string; name: string; starts: number; finished: number; forecast: number }[]
+}
 export type Scoreboard = {
+  finish?: FinishScore | Record<string, never>
   neighbour_evidence?: boolean
   focus?: FocusScore | null
   profiles?: SystemProfile[]

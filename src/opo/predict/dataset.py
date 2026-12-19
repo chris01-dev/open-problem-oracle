@@ -8,7 +8,10 @@ that far, so an unfinished horizon is never mistaken for a failure.
 Catalogue fields are a special risk: the catalogue is a snapshot of today, and some of its fields are
 rewritten after a problem is solved and reviewed. Its ``kind`` turns to "known" once a review says so, and
 its forum-post count keeps growing after a solve. Only fields fixed when the problem was listed are read
-here: the source, the field of mathematics, the statement, the prize and the links to other collections.
+here: the source, the field of mathematics, the statement, the prize, the links to other collections, and
+the category it was listed under (an open research problem, a result already in the literature, a textbook
+result). The category was checked against a copy of the catalogue from three weeks earlier: among 3,910
+problems in both it differed for one, while ``kind`` had changed for 333 as reviews came in.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -86,7 +89,7 @@ SELECT o.id, o.kind, o.root, o.depth,
        o.hours_with_target, o.pulls_opened, o.pulls_closed_unmerged, o.pulls_last_day, o.open_pulls,
        o.reductions,
        date_diff('minute', o.last_event_at, $t::TIMESTAMPTZ) / 60.0 AS hours_since_event,
-       p.source, p.fields[1] AS field,
+       p.source, p.fields[1] AS field, p.category AS listed_as,
        p.prize IS NOT NULL AS has_prize, p.erdos IS NOT NULL AS is_erdos, p.formalized_here,
        len(o.claim) AS claim_len, len(p.statement) AS informal_len,
 {_SYMBOL_SQL},
@@ -111,7 +114,7 @@ LEFT JOIN source src ON src.source IS NOT DISTINCT FROM p.source
 CROSS JOIN recent r
 """
 
-CATEGORICAL = ["kind", "source", "field"]
+CATEGORICAL = ["kind", "source", "field", "listed_as"]
 IDENTITY = ["id", "root", "landmark"]
 
 

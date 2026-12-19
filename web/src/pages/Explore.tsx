@@ -21,7 +21,7 @@ const SORTS = [
   ['title', 'Title'],
 ]
 
-function Row({ p, chanceOf }: { p: ProblemRow; chanceOf?: string }) {
+function Row({ p, chanceOf, ifTakenOnBy }: { p: ProblemRow; chanceOf?: string; ifTakenOnBy?: string }) {
   return (
     <li className="row">
       <div className="row-main">
@@ -46,12 +46,15 @@ function Row({ p, chanceOf }: { p: ProblemRow; chanceOf?: string }) {
           <span
             className="row-chance"
             title={
-              chanceOf
-                ? `Chance that ${chanceOf} delivers an accepted proof within 7 days`
-                : 'Chance of an accepted proof within 7 days'
+              ifTakenOnBy
+                ? `Chance that ${ifTakenOnBy} finishes it within 7 days once it has submitted work on it`
+                : chanceOf
+                  ? `Chance that ${chanceOf} delivers an accepted proof within 7 days`
+                  : 'Chance of an accepted proof within 7 days'
             }
           >
-            <strong>{percent(p.chance)}</strong> in 7 days{chanceOf ? `, by ${chanceOf}` : ''}
+            <strong>{percent(p.chance)}</strong>
+            {ifTakenOnBy ? ` if ${ifTakenOnBy} takes it on` : ` in 7 days${chanceOf ? `, by ${chanceOf}` : ''}`}
           </span>
         )}
         {p.steps > 0 && <Meter done={p.steps - p.open_steps} total={p.steps} label="reduction steps proved" />}
@@ -81,8 +84,14 @@ export default function Explore() {
   const facets = useLoad('facets', (s) => api.facets(s))
   const board = useLoad('scoreboard', (s) => api.scoreboard(s))
   const focusNames = board.state === 'ready' ? (board.data.focus?.names ?? []) : []
-  const sorts = focusNames.length ? [...SORTS, ['focus', `Most likely by ${anyOf(focusNames)}`]] : SORTS
+  const whom = focusNames.length ? anyOf(focusNames) : 'a system'
+  const sorts = [
+    ...SORTS,
+    ...(focusNames.length ? [['focus', `Most likely by ${whom}`]] : []),
+    ['finish', `Most finishable if ${whom} takes it on`],
+  ]
   const byFocus = params.get('sort') === 'focus' && focusNames.length > 0
+  const byFinish = params.get('sort') === 'finish'
 
   // Keep the address bar in step with the search box without adding a history entry per keystroke.
   useEffect(() => {
@@ -163,7 +172,7 @@ export default function Explore() {
             </p>
             <ul className="rows">
               {data.items.map((p) => (
-                <Row key={p.id} p={p} chanceOf={byFocus ? anyOf(focusNames) : undefined} />
+                <Row key={p.id} p={p} chanceOf={byFocus ? whom : undefined} ifTakenOnBy={byFinish ? whom : undefined} />
               ))}
             </ul>
             {data.total > PAGE && (
