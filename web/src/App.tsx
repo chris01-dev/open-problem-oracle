@@ -4,6 +4,7 @@ import NodePage from './pages/Node'
 import Scoreboard from './pages/Scoreboard'
 import Search from './pages/Search'
 import Status from './pages/Status'
+import Triage from './pages/Triage'
 
 export default function App() {
   return (
@@ -16,6 +17,7 @@ export default function App() {
           <NavLink to="/" end>
             Problems
           </NavLink>
+          <NavLink to="/triage">Triage</NavLink>
           <NavLink to="/search">Search</NavLink>
           <NavLink to="/scoreboard">Accuracy</NavLink>
           <NavLink to="/status">Data</NavLink>
@@ -25,6 +27,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Explore />} />
           <Route path="/node/*" element={<NodePage />} />
+          <Route path="/triage" element={<Triage />} />
           <Route path="/search" element={<Search />} />
           <Route path="/scoreboard" element={<Scoreboard />} />
           <Route path="/status" element={<Status />} />

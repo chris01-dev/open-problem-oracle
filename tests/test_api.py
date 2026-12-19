@@ -233,3 +233,14 @@ def test_similar_claims(client, tmp_path):
     assert [(i["id"], round(i["similarity"], 2)) for i in r["items"]] == [("mo-1", 0.9), ("A.a.R1.H2", 0.7)]
     assert r["items"][0]["solved_at"] is not None and r["items"][1]["kind"] == "step"
     assert client.get("/api/nodes/mo-2/similar").json()["items"] == []
+
+
+def test_triage_lists_last_open_hypotheses(forecasts):
+    r = forecasts.get("/api/triage").json()
+    # A.a has one reduction with two hypotheses, one proved: the other is the last one standing.
+    assert r["total"] == 1
+    item = r["items"][0]
+    assert item["id"] == "A.a.R1.H2" and item["target"] == "A.a" and item["root"] == "A.a"
+    assert item["closes_problem"] is True and item["hypotheses"] == 2 and item["chance"] == 0.4
+    assert forecasts.get("/api/triage", params={"closes": "problem", "sort": "oldest"}).json()["total"] == 1
+    assert forecasts.get("/api/triage", params={"sort": "nonsense"}).status_code == 422

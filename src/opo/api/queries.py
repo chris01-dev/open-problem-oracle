@@ -270,3 +270,53 @@ def brief(con: duckdb.DuckDBPyConnection, ids: list[str]) -> dict[str, dict[str,
         )
     )
     return {r["id"]: r for r in rows}
+
+
+TRIAGE_SORTS = {
+    "likely": "chance DESC NULLS LAST, id",
+    "unlikely": "chance ASC NULLS LAST, id",
+    "oldest": "target_at ASC NULLS LAST, id",
+}
+
+
+def triage(
+    con: duckdb.DuckDBPyConnection,
+    chances: Any = None,
+    closes: str = "any",
+    sort: str = "likely",
+    limit: int = 30,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """Open steps that are the last unproved hypothesis of their reduction.
+
+    Proving such a step completes the reduction, which settles the node the reduction was for. With
+    ``closes="problem"`` only steps whose reduction is of a catalogue problem itself are listed.
+    """
+    forecast = NO_FORECASTS
+    if chances is not None:
+        con.register("forecast_now", chances)
+        forecast = "forecast_now"
+    where = "TRUE" if closes != "problem" else "t.kind = 'problem'"
+    base = f"""
+        WITH last AS (
+            SELECT reduction FROM nodes WHERE kind = 'step'
+            GROUP BY reduction
+            HAVING count(*) FILTER (WHERE solved_at IS NULL) = 1
+        )
+        SELECT s.id, s.kind, s.root, s.target, s.target_at, s.solved_at, p.title, p.source, h.doc AS role,
+               t.kind = 'problem' AS closes_problem,
+               (SELECT count(*) FROM nodes x WHERE x.reduction = s.reduction) AS hypotheses,
+               f.chance
+        FROM nodes s
+        JOIN last ON last.reduction = s.reduction
+        JOIN nodes t ON t.id = s.target
+        LEFT JOIN problems p ON p.id = s.root
+        LEFT JOIN hypotheses h ON h.id = s.id
+        LEFT JOIN {forecast} f ON f.id = s.id
+        WHERE s.kind = 'step' AND s.solved_at IS NULL AND s.target_at IS NOT NULL
+              AND t.solved_at IS NULL AND {where}
+    """
+    total = con.execute(f"SELECT count(*) FROM ({base})").fetchall()[0][0]
+    order = TRIAGE_SORTS.get(sort, TRIAGE_SORTS["likely"])
+    items = _dicts(con.execute(f"{base} ORDER BY {order} LIMIT ? OFFSET ?", [limit, offset]))
+    return {"total": total, "items": items}

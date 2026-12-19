@@ -133,6 +133,8 @@ export type NodeFacts = {
 export type SearchHit = NodeFacts & { excerpt: string; score: number; ranks: Record<string, number> }
 export type SearchResponse = { relation: string; reranked: boolean; results: SearchHit[] }
 export type SimilarItem = NodeFacts & { similarity: number }
+export type TriageItem = NodeFacts & { target: string; closes_problem: boolean; hypotheses: number }
+export type TriagePage = { total: number; items: TriageItem[] }
 export type ScoreBin = { low: number; high: number; n: number; forecast: number; solved: number }
 export type ScoreDay = { landmark: string; live: boolean; n: number; solved: number; forecast: number }
 export type ScoreHorizon = {
@@ -226,6 +228,8 @@ export const api = {
   tree: (id: string, s?: AbortSignal) => getJson<Tree>(`/api/nodes/${enc(id)}/tree`, s),
   forecast: (id: string, s?: AbortSignal) => getJson<Forecast>(`/api/forecasts/${enc(id)}`, s),
   scoreboard: (s?: AbortSignal) => getJson<Scoreboard>('/api/scoreboard', s),
+  triage: (closes: string, sort: string, offset: number, s?: AbortSignal) =>
+    getJson<TriagePage>(`/api/triage?${new URLSearchParams({ closes, sort, offset: String(offset), limit: '30' })}`, s),
   similar: (id: string, s?: AbortSignal) =>
     getJson<{ node: string; items: SimilarItem[] }>(`/api/nodes/${enc(id)}/similar`, s),
   search: (q: string, relation: string, rerank: boolean, s?: AbortSignal) =>

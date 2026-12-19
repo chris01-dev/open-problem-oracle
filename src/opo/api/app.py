@@ -100,6 +100,18 @@ def problems(
     return queries.list_problems(con, q, kind, source, field, state, sort, limit, offset, store.chances())
 
 
+@app.get("/api/triage")
+def triage(
+    closes: str = Query("any", pattern="^(any|problem)$"),
+    sort: str = Query("likely", pattern="^(likely|unlikely|oldest)$"),
+    limit: int = Query(30, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    con: duckdb.DuckDBPyConnection = Depends(get_con),
+    store: ForecastStore = Depends(get_store),
+) -> dict:
+    return queries.triage(con, store.chances(), closes, sort, limit, offset)
+
+
 @app.get("/api/scoreboard")
 def scoreboard(store: ForecastStore = Depends(get_store)) -> dict:
     board = store.board()
