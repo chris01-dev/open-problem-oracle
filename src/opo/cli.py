@@ -137,5 +137,22 @@ def pulls(
     typer.echo(json.dumps(state))
 
 
+@app.command()
+def mirror(
+    history: bool = typer.Option(True, help="Update the commit log."),
+    content: bool = typer.Option(True, help="Update the mirrored files."),
+) -> None:
+    """Bring the local mirror of the source repository up to date."""
+    from opo.ingest.mirror import Mirror
+
+    s = get_settings()
+    s.ensure_dirs()
+    m = Mirror(s.mirror_dir, s.source_repo)
+    if history:
+        typer.echo(f"history at {m.sync_history()}")
+    if content:
+        typer.echo(json.dumps(m.sync_content(s.mirror_paths)))
+
+
 if __name__ == "__main__":
     app()

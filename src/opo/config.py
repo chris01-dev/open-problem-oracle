@@ -18,6 +18,15 @@ class Settings(BaseSettings):
     # Optional. Without a token GitHub allows 60 requests an hour, which is too few for pull-request history.
     github_token: str | None = None
     github_spacing: float = 0.8
+    # Folders and files of the source repository whose contents are mirrored locally.
+    mirror_paths: list[str] = [
+        "reductions",
+        "statements",
+        "proofs",
+        "data",
+        "content/open_review.json",
+        "content/community_review.json",
+    ]
     # Seconds between requests to the site; bounds the load of a full catalogue snapshot.
     request_spacing: float = 1.2
     catalogue_page_size: int = 200
