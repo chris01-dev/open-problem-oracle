@@ -287,18 +287,26 @@ class Warehouse:
 
     # ---- catalogue history ---------------------------------------------------------------------------
 
-    def load_catalogue_history(self, mirror: Mirror, max_days: int | None = None) -> dict[str, int]:
+    def load_catalogue_history(
+        self, mirror: Mirror, changed_days: set[str] | None = None, max_days: int | None = None
+    ) -> dict[str, int]:
         """Record the first and last day each problem appears in the repository's catalogue files.
 
-        The files are read as they stood at the last mainline commit of each day. Days already read are
-        skipped, so after the first run this costs one small fetch per new day.
+        The files are read as they stood at the last mainline commit of a day. Reading a past commit costs
+        a sizeable fetch, and the catalogue files change on few days, so when ``changed_days`` is given
+        only those days are read; in between, yesterday's catalogue is today's.
         """
         done = set(self.meta("catalogue_days", []))
         days = self.con.execute(
             "SELECT strftime(committed_at, '%Y-%m-%d'), arg_max(sha, seq) FROM commits GROUP BY 1 ORDER BY 1"
         ).fetchall()
         # The current day is still moving; it is read again on the next run.
-        todo = [(d, sha) for d, sha in days[:-1] if d not in done][: max_days or None]
+        closed = days[:-1]
+        todo = [(d, sha) for d, sha in closed if d not in done]
+        if changed_days is not None:
+            first = closed[0][0] if closed else None
+            todo = [(d, sha) for d, sha in todo if d in changed_days or d == first]
+        todo = todo[: max_days or None]
         seen = 0
         for day, sha in todo:
             files = dict(mirror.fetch_commit(sha, CATALOGUE_FILES))
@@ -326,7 +334,13 @@ class Warehouse:
             done.add(day)
             self.set_meta("catalogue_days", sorted(done))
             log.info("catalogue on %s: %d problems", day, len(rows))
-        return {"days": len(todo), "rows": seen}
+        if closed and done:
+            # Problems present at the last reading are still present on every later day that was skipped.
+            last_read, latest = max(done), closed[-1][0]
+            self.con.execute(
+                "UPDATE catalogue_span SET last_day = ?::DATE WHERE last_day = ?::DATE", [latest, last_read]
+            )
+        return {"days_read": len(todo), "rows": seen}
 
     # ---- mirrored files ------------------------------------------------------------------------------
 

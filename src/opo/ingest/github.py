@@ -48,6 +48,21 @@ class GitHub:
                 return oldest
             page += 1
 
+    def commit_days(self, repo: str, path: str) -> set[str]:
+        """The days (YYYY-MM-DD, UTC) on which some commit touched a path."""
+        days: set[str] = set()
+        page = 1
+        while True:
+            rows = self._fetcher.get_json(
+                f"{API}/repos/{repo}/commits",
+                params={"path": path, "per_page": 100, "page": page},
+                headers={**self._headers, "Accept": "application/vnd.github+json"},
+            )
+            days.update(r["commit"]["committer"]["date"][:10] for r in rows)
+            if len(rows) < 100:
+                return days
+            page += 1
+
     def pulls_page(
         self, repo: str, page: int, sort: str = "created", direction: str = "asc", per_page: int = 100
     ) -> list[dict[str, Any]]:

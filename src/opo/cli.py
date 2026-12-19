@@ -216,7 +216,14 @@ def build(
         if mirror_.content.exists():
             report["files"] = w.load_files(mirror_, parse_proofs=proofs)
             if history:
-                report["catalogue_history"] = w.load_catalogue_history(mirror_)
+                from opo.ingest.github import GitHub
+                from opo.ingest.http import Fetcher
+                from opo.store.warehouse import CATALOGUE_FILES
+
+                with Fetcher(s.user_agent, spacing=s.github_spacing) as fetcher:
+                    gh = GitHub(fetcher, s.github_token)
+                    changed = set().union(*(gh.commit_days(s.source_repo, p) for p in CATALOGUE_FILES))
+                report["catalogue_history"] = w.load_catalogue_history(mirror_, changed_days=changed)
         library = store.latest("library")
         if library is not None and w.meta("library_snapshot") != library.created_at.isoformat():
             report["library"] = w.load_library(library)
