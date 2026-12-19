@@ -1,0 +1,232 @@
+"""Turn the raw tables into dated facts: what was merged when, when each node appeared and when it fell.
+
+The source repository's history cannot be read file by file at a workable cost, so the file behind each
+mainline commit is worked out from weaker signals. Where the node comes from, strongest first:
+
+    path    the commit lists file paths (batch and site commits)
+    pull    the title of the merged pull request, which names the file
+    commit  the commit subject, for commits whose pull request is unknown
+
+and what kind of file it was:
+
+    a path gives the folder; an id ending in ``.R<n>`` is a reduction; a step id is a proof;
+    for a problem formalised on the site, the first merge is its statement and later ones are proofs,
+    whatever the commit was labelled (early merges were all labelled "proof").
+
+A node can also fall without a proof file of its own, when every hypothesis of one of its reductions is
+proved. The credit record gives that moment, so ``nodes.solved_at`` comes from it and not from merges.
+
+Every derived row keeps the basis it rests on, so the quality report can say how much of the timeline is
+certain and tests can check the reconstruction against a known past state.
+"""
+
+import logging
+from collections import defaultdict
+from typing import Any
+
+from opo.parse.commits import hint_of
+from opo.parse.ids import parse as parse_id
+from opo.parse.ids import root_of
+from opo.store.warehouse import Warehouse
+
+log = logging.getLogger(__name__)
+
+
+def derive(w: Warehouse) -> dict[str, int]:
+    roots = w.roots()
+    merges = _merges(w, roots)
+    w.insert("merges", merges, replace=True)
+    nodes = _nodes(w, roots)
+    w.insert("nodes", nodes, replace=True)
+    _events(w)
+    return {"merges": len(merges), "nodes": len(nodes), "events": w.count("events")}
+
+
+def _merges(w: Warehouse, roots: set[str]) -> list[dict[str, Any]]:
+    con = w.con
+    has_statement = {
+        r[0] for r in con.execute("SELECT node FROM files WHERE folder = 'statements'").fetchall()
+    }
+    reductions_of: dict[str, list[str]] = defaultdict(list)
+    for rid, target in con.execute("SELECT id, target FROM reductions ORDER BY target, idx").fetchall():
+        reductions_of[target].append(rid)
+    pull_node = dict(con.execute("SELECT number, node FROM pulls WHERE node IS NOT NULL").fetchall())
+    pull_hint = dict(con.execute("SELECT number, hint FROM pulls WHERE hint IS NOT NULL").fetchall())
+    credited_by_pr: dict[int, list[str]] = defaultdict(list)
+    for n, pr in con.execute("SELECT node, pr FROM solves WHERE pr IS NOT NULL").fetchall():
+        credited_by_pr[pr].append(n)
+
+    mentions: dict[str, list[tuple[str, str | None, bool]]] = defaultdict(list)
+    for sha, node, hint, exact in con.execute("SELECT sha, node, hint, exact FROM mentions").fetchall():
+        mentions[sha].append((node, hint, exact))
+
+    out: list[dict[str, Any]] = []
+    stated: set[str] = set()
+    dated_reductions: set[str] = set()
+    pending: dict[str, list[dict[str, Any]]] = defaultdict(list)
+
+    def add(sha, at, pr, node, kind, basis):
+        out.append({"sha": sha, "merged_at": at, "pr": pr, "node": node, "kind": kind, "basis": basis})
+        if kind == "statement":
+            stated.add(node)
+        if kind == "reduction":
+            dated_reductions.add(node)
+
+    def classify(sha, at, pr, node, hint, basis):
+        kind_of_id = parse_id(node, roots).kind
+        if kind_of_id == "reduction":
+            add(sha, at, pr, node, "reduction", basis)
+        elif hint == "reduction":
+            # "Reduce X ..." names the node being split; which R<n> it became is settled below.
+            pending[node].append({"sha": sha, "merged_at": at, "pr": pr})
+        elif hint == "shorter":
+            add(sha, at, pr, node, "shorter", basis)
+        elif kind_of_id == "step":
+            add(sha, at, pr, node, "proof", basis)
+        elif (node in has_statement and node not in stated) or hint == "statement":
+            add(sha, at, pr, node, "statement", basis)
+        else:
+            add(sha, at, pr, node, "proof", basis)
+
+    rows = con.execute("SELECT sha, committed_at, pr, subject FROM commits ORDER BY seq").fetchall()
+    for sha, at, pr, subject in rows:
+        found = mentions.get(sha, [])
+        exact = [m for m in found if m[2]]
+        if exact:
+            for node, hint, _ in exact:
+                add(sha, at, pr, node, hint, "path")
+        elif pr is None:
+            # Without a pull request and without file paths a commit is maintenance, even if it names a node.
+            continue
+        elif pr in pull_node:
+            classify(sha, at, pr, pull_node[pr], pull_hint.get(pr), "pull")
+        elif found:
+            for node, hint, _ in found:
+                classify(sha, at, pr, node, hint, "commit")
+        elif pr in credited_by_pr:
+            # A descriptive title on an unknown branch: the credit record says which node this settled.
+            wording = hint_of(subject)
+            for node in credited_by_pr[pr]:
+                if wording == "reduction":
+                    pending[node].append({"sha": sha, "merged_at": at, "pr": pr})
+                else:
+                    add(sha, at, pr, node, "shorter" if wording == "shorter" else "proof", "credit")
+
+    # Reductions announced by their target take the undated R<n> files of that target, lowest index first.
+    for target, announced in pending.items():
+        free = [r for r in reductions_of.get(target, []) if r not in dated_reductions]
+        for rid, row in zip(free, announced, strict=False):
+            add(row["sha"], row["merged_at"], row["pr"], rid, "reduction", "target")
+    return out
+
+
+def _nodes(w: Warehouse, roots: set[str]) -> list[dict[str, Any]]:
+    con = w.con
+    first: dict[tuple[str, str], tuple[Any, int | None, str]] = {}
+    for node, kind, at, pr, basis in con.execute(
+        "SELECT node, kind, merged_at, pr, basis FROM merges ORDER BY merged_at"
+    ).fetchall():
+        first.setdefault((node, kind), (at, pr, basis))
+    credited: dict[str, tuple[Any, int | None]] = {}
+    for node, at, pr in con.execute("SELECT node, solved_at, pr FROM solves ORDER BY solved_at").fetchall():
+        credited.setdefault(node, (at, pr))
+    seen_day = dict(con.execute("SELECT id, min(day) FROM catalogue_days GROUP BY id").fetchall())
+    target_day = dict(
+        con.execute("SELECT id, min(day) FROM catalogue_days WHERE has_target GROUP BY id").fetchall()
+    )
+    epoch = con.execute("SELECT min(committed_at) FROM commits").fetchone()[0]
+    statement_claim = dict(con.execute("SELECT node, claim FROM statements").fetchall())
+
+    def solved(node: str) -> tuple[Any, int | None]:
+        if node in credited:
+            return credited[node]
+        hit = first.get((node, "proof"))
+        return (hit[0], hit[1]) if hit else (None, None)
+
+    out = []
+    for pid, lean, formalized_here in con.execute(
+        "SELECT id, lean, formalized_here FROM problems"
+    ).fetchall():
+        created, created_basis = (seen_day[pid], "catalogue day") if pid in seen_day else (None, None)
+        stmt = first.get((pid, "statement"))
+        if stmt:
+            target_at, target_basis = stmt[0], f"statement merge ({stmt[2]})"
+        elif pid in target_day:
+            target_at, target_basis = target_day[pid], "catalogue day"
+        elif lean and not formalized_here:
+            # A target that came with the upstream library was there from the first day.
+            target_at, target_basis = created or epoch, "upstream"
+        else:
+            target_at, target_basis = None, None
+        at, pr = solved(pid)
+        out.append(
+            {
+                "id": pid,
+                "kind": "problem",
+                "root": pid,
+                "reduction": None,
+                "target": None,
+                "depth": 0,
+                "claim": statement_claim.get(pid) or lean,
+                "created_at": created,
+                "created_basis": created_basis,
+                "target_at": target_at,
+                "target_basis": target_basis,
+                "solved_at": at,
+                "solved_pr": pr,
+            }
+        )
+    for sid, reduction, target, root, depth, claim in con.execute(
+        "SELECT id, reduction, target, root, depth, claim FROM hypotheses"
+    ).fetchall():
+        merged = first.get((reduction, "reduction"))
+        at, pr = solved(sid)
+        out.append(
+            {
+                "id": sid,
+                "kind": "step",
+                "root": root if root in roots else root_of(sid, roots),
+                "reduction": reduction,
+                "target": target,
+                "depth": depth,
+                "claim": claim,
+                "created_at": merged[0] if merged else None,
+                "created_basis": f"reduction merge ({merged[2]})" if merged else None,
+                "target_at": merged[0] if merged else None,
+                "target_basis": f"reduction merge ({merged[2]})" if merged else None,
+                "solved_at": at,
+                "solved_pr": pr,
+            }
+        )
+    return out
+
+
+def _events(w: Warehouse) -> None:
+    """One timeline for everything that happens to a node."""
+    con = w.con
+    con.execute("DELETE FROM events")
+    con.execute(
+        """
+        INSERT INTO events
+        SELECT id, created_at, 'created', NULL, created_basis FROM nodes WHERE created_at IS NOT NULL
+        UNION ALL
+        SELECT id, target_at, 'target', NULL, target_basis FROM nodes WHERE target_at IS NOT NULL
+        UNION ALL
+        SELECT id, solved_at, 'solved', solved_pr, NULL FROM nodes WHERE solved_at IS NOT NULL
+        UNION ALL
+        SELECT r.target, m.merged_at, 'reduced', m.pr, m.node
+        FROM merges m JOIN reductions r ON r.id = m.node WHERE m.kind = 'reduction'
+        UNION ALL
+        SELECT node, merged_at, kind, pr, basis FROM merges WHERE kind IN ('proof', 'shorter')
+        UNION ALL
+        SELECT node, created_at, 'pull_opened', number, coalesce(model_family, agent) FROM pulls
+        WHERE node IS NOT NULL
+        UNION ALL
+        SELECT node, closed_at, 'pull_closed', number, NULL FROM pulls
+        WHERE node IS NOT NULL AND closed_at IS NOT NULL AND merged_at IS NULL
+        UNION ALL
+        -- A review dated on a day is taken to be known from the end of that day.
+        SELECT node, (reviewed_on + INTERVAL 1 DAY)::TIMESTAMPTZ, 'review:' || verdict, pr, reviewer
+        FROM reviews WHERE reviewed_on IS NOT NULL
+        """
+    )

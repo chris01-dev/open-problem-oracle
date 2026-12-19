@@ -154,5 +154,37 @@ def mirror(
         typer.echo(json.dumps(m.sync_content(s.mirror_paths)))
 
 
+@app.command()
+def build(
+    proofs: bool = typer.Option(True, help="Parse proof files (slow the first time)."),
+) -> None:
+    """Load snapshots, pull requests and the mirror into the warehouse, then derive the timeline."""
+    from opo.ingest.mirror import Mirror
+    from opo.ingest.pulls import PullLog
+    from opo.ingest.snapshots import SnapshotStore
+    from opo.store.derive import derive
+    from opo.store.warehouse import Warehouse
+
+    s = get_settings()
+    s.ensure_dirs()
+    store = SnapshotStore(s.snapshots_dir)
+    site, reviews = store.latest("site"), store.latest("reviews")
+    if site is None:
+        typer.echo("No site snapshot yet: run `opo snapshot site` first.", err=True)
+        raise typer.Exit(1)
+    mirror_ = Mirror(s.mirror_dir, s.source_repo)
+    with Warehouse(s.warehouse_path) as w:
+        report: dict[str, object] = {"site": w.load_site(site)}
+        if reviews is not None:
+            report["reviews"] = w.load_reviews(reviews)
+        report["pulls"] = w.load_pulls(PullLog(s.pulls_dir))
+        if mirror_.history.exists():
+            report["history"] = w.load_commits(mirror_)
+        if mirror_.content.exists():
+            report["files"] = w.load_files(mirror_, parse_proofs=proofs)
+        report["derived"] = derive(w)
+    typer.echo(json.dumps(report, indent=2))
+
+
 if __name__ == "__main__":
     app()

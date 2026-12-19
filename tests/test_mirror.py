@@ -1,44 +1,14 @@
-import subprocess
 from pathlib import Path
 
 import pytest
 
+from conftest import commit, git
 from opo.ingest.mirror import GitError, Mirror
 
 
-def git(cwd: Path, *args: str) -> str:
-    env = {
-        "GIT_AUTHOR_NAME": "Tester",
-        "GIT_AUTHOR_EMAIL": "t@example.org",
-        "GIT_COMMITTER_NAME": "Tester",
-        "GIT_COMMITTER_EMAIL": "t@example.org",
-        "GIT_CONFIG_GLOBAL": str(cwd / "no-global-config"),
-        "GIT_CONFIG_NOSYSTEM": "1",
-    }
-    import os
-
-    res = subprocess.run(
-        ["git", *args], cwd=cwd, capture_output=True, text=True, env={**os.environ, **env}, check=True
-    )
-    return res.stdout.strip()
-
-
-def commit(repo: Path, path: str, text: str, message: str) -> str:
-    target = repo / path
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text, encoding="utf-8", newline="\n")
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", message)
-    return git(repo, "rev-parse", "HEAD")
-
-
 @pytest.fixture
-def source(tmp_path: Path) -> Path:
-    repo = tmp_path / "source"
-    repo.mkdir()
-    git(repo, "init", "-q", "-b", "main")
-    git(repo, "config", "uploadpack.allowFilter", "true")
-    git(repo, "config", "uploadpack.allowAnySHA1InWant", "true")
+def source(new_repo) -> Path:
+    repo = new_repo()
     commit(repo, "README.txt", "hello\n", "Initial commit")
     commit(repo, "proofs/A.a.lean", "theorem a : True := trivial\n", "proof: A.a (#11)")
     # A side branch merged with a merge commit: its own commits are not mainline events.
