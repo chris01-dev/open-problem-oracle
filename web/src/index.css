@@ -777,3 +777,51 @@ summary:focus-visible {
   font-size: 0.78rem;
   white-space: nowrap;
 }
+
+/* ---- search ------------------------------------------------------------------------------------ */
+
+.search-form {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0.5rem 0 1rem;
+}
+
+.search-form > label {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.search-form textarea {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+
+.search-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  font-size: 0.9rem;
+}
+
+.search-options button {
+  margin-left: auto;
+  padding: 0.4rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--bg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.search-options button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

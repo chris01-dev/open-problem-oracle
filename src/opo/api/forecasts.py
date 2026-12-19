@@ -11,6 +11,9 @@ from typing import Any
 import pandas as pd
 
 from opo.predict.ledger import HORIZONS, SHARE, Ledger
+from opo.predict.neighbours import Graph
+
+GRAPH = "neighbours.npz"
 
 SYSTEMS_SHOWN = 5
 
@@ -22,6 +25,9 @@ class ForecastStore:
         self._meta: dict[str, Any] = {}
         self._board: dict[str, Any] | None = None
         self._stamp: tuple[float, float] | None = None
+        self._graph: Graph | None = None
+        self._graph_stamp = 0.0
+        self._position: dict[str, int] = {}
 
     def _mtime(self, path: Path) -> float:
         return path.stat().st_mtime if path.exists() else 0.0
@@ -104,3 +110,20 @@ class ForecastStore:
             "horizons": horizons,
             "systems": systems[:SYSTEMS_SHOWN],
         }
+
+    def similar(self, node_id: str, limit: int = 8) -> list[dict[str, Any]] | None:
+        """The claims most like this node's claim, nearest first; nothing if the graph was never built."""
+        path = self.folder / GRAPH
+        stamp = self._mtime(path)
+        if stamp == 0.0:
+            return None
+        if stamp != self._graph_stamp:
+            self._graph, self._graph_stamp = Graph.load(path), stamp
+            self._position = {str(n): i for i, n in enumerate(self._graph.nodes)}
+        at = self._position.get(node_id)
+        if at is None or self._graph is None:
+            return []
+        near, sim = self._graph.index[at][:limit], self._graph.similarity[at][:limit]
+        return [
+            {"id": str(self._graph.nodes[j]), "similarity": float(s)} for j, s in zip(near, sim, strict=True)
+        ]

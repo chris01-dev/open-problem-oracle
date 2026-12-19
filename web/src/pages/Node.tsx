@@ -3,9 +3,10 @@ import { api, type NodeDetail, type Pull, type Reduction, type Review } from '..
 import { Async, Lean, Meter, OutcomeChip, Section, StateChip } from '../components/Bits'
 import { ForecastCard } from '../components/Forecast'
 import { MathText } from '../components/MathText'
+import { NodeLine } from '../components/NodeList'
 import { ReductionTree } from '../components/ReductionTree'
 import { Timeline } from '../components/Timeline'
-import { dateTime, duration, shortDate, stateOf, tail } from '../format'
+import { dateTime, duration, percent, shortDate, stateOf, tail } from '../format'
 import { useLoad } from '../hooks'
 
 const VERDICT: Record<string, string> = {
@@ -124,6 +125,7 @@ function Detail({ node }: { node: NodeDetail }) {
   const tree = useLoad(`tree:${node.root}`, (s) => api.tree(node.root, s))
   const events = useLoad(`events:${node.id}`, (s) => api.events(node.id, s))
   const forecast = useLoad(`forecast:${node.id}`, (s) => api.forecast(node.id, s))
+  const similar = useLoad(`similar:${node.id}`, (s) => api.similar(node.id, s))
   const outcome = node.solves[0]?.outcome
   const isStep = node.kind === 'step'
   return (
@@ -207,6 +209,28 @@ function Detail({ node }: { node: NodeDetail }) {
               )}
             </Async>
           </Section>
+          {similar.state === 'ready' && similar.data.items.length > 0 && (
+            <Section
+              title="Similar claims and what became of them"
+              aside={
+                <span className="muted">
+                  {similar.data.items.filter((i) => i.solved_at).length} of {similar.data.items.length} proved
+                </span>
+              }
+            >
+              <ul className="rows">
+                {similar.data.items.map((item) => (
+                  <NodeLine
+                    key={item.id}
+                    node={item}
+                    lead={<span className="muted">{percent(item.similarity)} alike</span>}
+                  >
+                    {item.role && <MathText text={item.role} className="row-excerpt" />}
+                  </NodeLine>
+                ))}
+              </ul>
+            </Section>
+          )}
           {node.pulls.length > 0 && (
             <Section title="Attempts" aside={<span className="muted">pull requests naming this node</span>}>
               <Pulls items={node.pulls} />

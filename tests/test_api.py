@@ -172,3 +172,64 @@ def test_node_carries_its_source_record(client):
     for node_id in without:
         assert client.get(f"/api/nodes/{node_id}").json()["source_record"] is None
     assert with_source or without
+
+
+def test_search_returns_known_nodes_with_their_state(client, tmp_path):
+    from datetime import UTC, datetime
+
+    from opo.api.app import get_search, get_store
+    from opo.api.forecasts import ForecastStore
+    from opo.api.search import SearchService
+    from opo.config import get_settings
+    from opo.models.embedder import HashEmbedder
+    from opo.models.reranker import OverlapReranker
+    from opo.retrieval.chunks import Chunk
+    from opo.retrieval.index import ChunkIndex
+    from opo.retrieval.search import SearchConfig, Searcher
+
+    def chunk(node, root, text):
+        return Chunk(f"claim:{node}", "claim", node, root, text, datetime(2026, 12, 1, tzinfo=UTC), {})
+
+    embedder = HashEmbedder(128)
+    index = ChunkIndex(tmp_path / "index", embedder)
+    index.sync(
+        [
+            chunk("A.a", "A.a", "∀ n : ℕ, Nat.Prime n → 2 ≤ n"),
+            chunk("A.a.R1.H2", "A.a", "∀ n : ℕ, Nat.Prime n → Odd n → 3 ≤ n"),
+            chunk("gone", "gone", "∀ n : ℕ, Nat.Prime n → 1 ≤ n"),
+        ]
+    )
+    searcher = Searcher(
+        index, embedder, OverlapReranker(), SearchConfig(dense_k=10, keyword_k=10, rerank_k=3)
+    )
+    app.dependency_overrides[get_search] = lambda: SearchService(get_settings(), searcher)
+    app.dependency_overrides[get_store] = lambda: ForecastStore(tmp_path / "none")
+    r = client.get("/api/search", params={"q": "Nat.Prime n → 2 ≤ n", "rerank": True}).json()
+    assert r["relation"] == "formalises" and r["reranked"] is True
+    # A node the index knows but the warehouse does not is left out.
+    assert [x["id"] for x in r["results"]] == ["A.a", "A.a.R1.H2"]
+    first = r["results"][0]
+    assert first["kind"] == "problem" and first["root"] == "A.a" and first["chance"] is None
+    assert "Nat.Prime" in first["excerpt"] and "solved_at" in first
+    assert client.get("/api/search", params={"q": "ab"}).status_code == 422
+    assert client.get("/api/search", params={"q": "primes", "relation": "nonsense"}).status_code == 422
+
+
+def test_similar_claims(client, tmp_path):
+    import numpy as np
+
+    from opo.api.app import get_store
+    from opo.api.forecasts import ForecastStore
+    from opo.predict.neighbours import Graph
+
+    app.dependency_overrides[get_store] = lambda: ForecastStore(tmp_path)
+    assert client.get("/api/nodes/A.a/similar").status_code == 404
+    Graph(
+        nodes=np.array(["A.a", "mo-1", "A.a.R1.H2"]),
+        index=np.array([[1, 2], [0, 2], [0, 1]], dtype=np.int32),
+        similarity=np.array([[0.9, 0.7], [0.9, 0.6], [0.7, 0.6]], dtype=np.float32),
+    ).save(tmp_path / "neighbours.npz")
+    r = client.get("/api/nodes/A.a/similar").json()
+    assert [(i["id"], round(i["similarity"], 2)) for i in r["items"]] == [("mo-1", 0.9), ("A.a.R1.H2", 0.7)]
+    assert r["items"][0]["solved_at"] is not None and r["items"][1]["kind"] == "step"
+    assert client.get("/api/nodes/mo-2/similar").json()["items"] == []

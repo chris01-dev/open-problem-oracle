@@ -118,6 +118,21 @@ export type Forecast = {
   horizons: { days: number; chance: number; track: Track | null }[]
   systems: { system: string; name: string; share: number; chance: number }[]
 }
+export type NodeFacts = {
+  id: string
+  kind: 'problem' | 'step'
+  root: string
+  title: string | null
+  source: string | null
+  role: string | null
+  target_at: string | null
+  solved_at: string | null
+  outcome: string | null
+  chance: number | null
+}
+export type SearchHit = NodeFacts & { excerpt: string; score: number; ranks: Record<string, number> }
+export type SearchResponse = { relation: string; reranked: boolean; results: SearchHit[] }
+export type SimilarItem = NodeFacts & { similarity: number }
 export type ScoreBin = { low: number; high: number; n: number; forecast: number; solved: number }
 export type ScoreDay = { landmark: string; live: boolean; n: number; solved: number; forecast: number }
 export type ScoreHorizon = {
@@ -211,6 +226,13 @@ export const api = {
   tree: (id: string, s?: AbortSignal) => getJson<Tree>(`/api/nodes/${enc(id)}/tree`, s),
   forecast: (id: string, s?: AbortSignal) => getJson<Forecast>(`/api/forecasts/${enc(id)}`, s),
   scoreboard: (s?: AbortSignal) => getJson<Scoreboard>('/api/scoreboard', s),
+  similar: (id: string, s?: AbortSignal) =>
+    getJson<{ node: string; items: SimilarItem[] }>(`/api/nodes/${enc(id)}/similar`, s),
+  search: (q: string, relation: string, rerank: boolean, s?: AbortSignal) =>
+    getJson<SearchResponse>(
+      `/api/search?${new URLSearchParams({ q, relation, rerank: String(rerank), limit: '20' })}`,
+      s,
+    ),
   events: (id: string, s?: AbortSignal) =>
     getJson<{ node: string; events: NodeEvent[] }>(`/api/nodes/${enc(id)}/events`, s),
 }

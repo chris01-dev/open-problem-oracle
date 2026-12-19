@@ -249,3 +249,24 @@ def events(con: duckdb.DuckDBPyConnection, node_id: str, limit: int = 200) -> li
             [node_id, limit],
         )
     )
+
+
+def brief(con: duckdb.DuckDBPyConnection, ids: list[str]) -> dict[str, dict[str, Any]]:
+    """A few facts about each of some nodes, for lists of search results and similar claims."""
+    if not ids:
+        return {}
+    marks = ", ".join("?" for _ in ids)
+    rows = _dicts(
+        con.execute(
+            f"""
+            SELECT n.id, n.kind, n.root, n.target_at, n.solved_at, p.title, p.source, h.doc AS role,
+                   (SELECT any_value(outcome) FROM solves s WHERE s.node = n.id) AS outcome
+            FROM nodes n
+            LEFT JOIN problems p ON p.id = n.root
+            LEFT JOIN hypotheses h ON h.id = n.id
+            WHERE n.id IN ({marks})
+            """,
+            ids,
+        )
+    )
+    return {r["id"]: r for r in rows}

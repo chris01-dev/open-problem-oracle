@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from opo import __version__
 from opo.api import queries
 from opo.api.forecasts import ForecastStore
+from opo.api.search import SearchService, SearchUnavailable
 from opo.config import get_settings
 
 app = FastAPI(title="Open-problem oracle", version=__version__)
@@ -43,6 +44,23 @@ def _store(folder: Path) -> ForecastStore:
 
 def get_store() -> ForecastStore:
     return _store(get_settings().forecasts_dir)
+
+
+@lru_cache(maxsize=1)
+def _search_service() -> SearchService:
+    return SearchService(get_settings())
+
+
+def get_search() -> SearchService:
+    return _search_service()
+
+
+def _with_facts(items: list[dict], con: duckdb.DuckDBPyConnection, store: ForecastStore) -> list[dict]:
+    """Add title, state and the latest solve chance to results that carry a node id."""
+    facts = queries.brief(con, [i["id"] for i in items])
+    chances = store.chances()
+    known = dict(zip(chances["id"], chances["chance"], strict=True)) if chances is not None else {}
+    return [{**i, **facts.get(i["id"], {}), "chance": known.get(i["id"])} for i in items if i["id"] in facts]
 
 
 @app.get("/api/health")
@@ -114,6 +132,37 @@ def node_tree(
         for item in out.get("nodes", []):
             item["chance"] = known.get(item["id"])
     return out
+
+
+@app.get("/api/search")
+def search(
+    q: str = Query(min_length=3, max_length=4000),
+    relation: str = Query("formalises", pattern="^(formalises|reduces_to|same_methods)$"),
+    rerank: bool = False,
+    limit: int = Query(10, ge=1, le=50),
+    con: duckdb.DuckDBPyConnection = Depends(get_con),
+    service: SearchService = Depends(get_search),
+    store: ForecastStore = Depends(get_store),
+) -> dict:
+    try:
+        found = service.search(q, relation, limit, rerank)
+    except SearchUnavailable as e:
+        raise HTTPException(503, str(e)) from e
+    found["results"] = _with_facts(found["results"], con, store)
+    return found
+
+
+@app.get("/api/nodes/{node_id:path}/similar")
+def node_similar(
+    node_id: str,
+    limit: int = Query(8, ge=1, le=32),
+    con: duckdb.DuckDBPyConnection = Depends(get_con),
+    store: ForecastStore = Depends(get_store),
+) -> dict:
+    near = store.similar(node_id, limit)
+    if near is None:
+        raise HTTPException(404, "Similar claims have not been linked yet: run `opo neighbours`.")
+    return {"node": node_id, "items": _with_facts(near, con, store)}
 
 
 @app.get("/api/nodes/{node_id:path}/events")
