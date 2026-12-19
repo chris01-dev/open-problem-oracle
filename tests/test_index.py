@@ -40,16 +40,27 @@ def index(tmp_path):
 
 def test_sync_embeds_only_what_changed(index):
     assert index.count() == 5 and index.embedder.embedded == 5
-    assert index.sync(CHUNKS) == {"chunks": 5, "embedded": 0, "removed": 0}
+    assert index.sync(CHUNKS) == {"chunks": 5, "embedded": 0, "moved": 0, "removed": 0}
     assert index.embedder.embedded == 5
     changed = [
         *CHUNKS[:4],
         chunk("p4", "claim", "∀ x : ℝ, 0 ≤ x ^ 2 + 1", None),
         chunk("p5", "claim", "1 + 1 = 2", 7),
     ]
-    assert index.sync(changed) == {"chunks": 6, "embedded": 2, "removed": 1}
-    assert index.sync(changed[:2]) == {"chunks": 2, "embedded": 0, "removed": 4}
+    assert index.sync(changed) == {"chunks": 6, "embedded": 2, "moved": 0, "removed": 0}
+    assert index.sync(changed[:2]) == {"chunks": 2, "embedded": 0, "moved": 0, "removed": 4}
     assert index.count() == 2
+
+
+def test_a_newly_dated_chunk_keeps_its_vector(index):
+    # The same text, but its start is now known: it must become visible in the past without re-embedding.
+    q = index.embedder.encode_queries(["0 ≤ x ^ 2"], "formalises")[0]
+    assert "claim:p4" not in {h.id for h in index.search_dense(q, k=10, as_of="2026-12-10T00:00:00Z")}
+    dated = [*CHUNKS[:4], chunk("p4", "claim", "∀ x : ℝ, 0 ≤ x ^ 2", 2)]
+    assert index.sync(dated) == {"chunks": 5, "embedded": 0, "moved": 1, "removed": 0}
+    assert index.embedder.embedded == 5 and index.count() == 5
+    hits = index.search_dense(q, k=10, as_of="2026-12-10T00:00:00Z")
+    assert hits[0].id == "claim:p4" and hits[0].meta == {"n": 2}
 
 
 def test_dense_search_finds_the_nearest(index):

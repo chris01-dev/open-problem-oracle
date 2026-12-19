@@ -92,12 +92,14 @@ class ChunkIndex:
             return self._db.open_table(TABLE)
         return self._db.create_table(TABLE, schema=self._schema) if create else None
 
-    def digests(self) -> dict[str, str]:
+    def held(self) -> dict[str, tuple[str, int, str]]:
+        """id -> (text digest, start, metadata) of every stored chunk."""
         table = self._table()
         if table is None:
             return {}
-        data = table.search().select(["id", "digest"]).limit(None).to_arrow()
-        return dict(zip(data["id"].to_pylist(), data["digest"].to_pylist(), strict=True))
+        data = table.search().select(["id", "digest", "valid_ts", "meta"]).limit(None).to_arrow()
+        cols = [data[c].to_pylist() for c in ("id", "digest", "valid_ts", "meta")]
+        return {i: (d, t, m) for i, d, t, m in zip(*cols, strict=True)}
 
     def sync(
         self,
@@ -105,34 +107,64 @@ class ChunkIndex:
         batch: int = 256,
         progress: Callable[[int, int], None] | None = None,
     ) -> dict[str, int]:
-        """Make the index hold exactly these chunks, embedding only the ones whose text is new or changed."""
-        held = self.digests()
+        """Make the index hold exactly these chunks.
+
+        Only chunks whose text is new or changed are embedded. A chunk whose text is the same but whose
+        start or metadata moved (a merge was dated later on, say) keeps its vector and is rewritten.
+        """
+        held = self.held()
         wanted: dict[str, Chunk] = {c.id: c for c in chunks}
-        stale = [i for i in held if i not in wanted or wanted[i].digest != held[i]]
-        fresh = [c for c in wanted.values() if held.get(c.id) != c.digest]
+        rows_of = {i: c.row() for i, c in wanted.items()}
+        for row in rows_of.values():
+            row["valid_ts"] = _epoch(row.pop("valid_from"))
+
+        gone = [i for i in held if i not in wanted]
+        fresh = [c for i, c in wanted.items() if i not in held or held[i][0] != c.digest]
+        moved = [
+            i
+            for i, row in rows_of.items()
+            if i in held and held[i][0] == row["digest"] and held[i][1:] != (row["valid_ts"], row["meta"])
+        ]
         table = self._table(create=True)
+
+        def id_list(ids: Sequence[str]) -> str:
+            return ", ".join("'" + i.replace("'", "''") + "'" for i in ids)
+
+        kept_vectors: dict[str, Any] = {}
+        for start in range(0, len(moved), 2000):
+            part = moved[start : start + 2000]
+            data = (
+                table.search()
+                .where(f"id IN ({id_list(part)})")
+                .select(["id", "vector"])
+                .limit(None)
+                .to_arrow()
+            )
+            kept_vectors.update(zip(data["id"].to_pylist(), data["vector"].to_pylist(), strict=True))
+        stale = gone + [c.id for c in fresh if c.id in held] + moved
         for start in range(0, len(stale), 2000):
-            ids = ", ".join("'" + i.replace("'", "''") + "'" for i in stale[start : start + 2000])
-            table.delete(f"id IN ({ids})")
+            table.delete(f"id IN ({id_list(stale[start : start + 2000])})")
+        if moved:
+            rows = [{**rows_of[i], "vector": kept_vectors[i]} for i in moved]
+            for start in range(0, len(rows), 5000):
+                table.add(pa.Table.from_pylist(rows[start : start + 5000], schema=self._schema))
+
         # Long texts first: batches of similar length waste less padding.
         fresh.sort(key=lambda c: -len(c.text))
         done = 0
         for start in range(0, len(fresh), batch):
             part = fresh[start : start + batch]
             vectors = self.embedder.encode_documents([c.text for c in part])
-            rows = []
-            for c, v in zip(part, vectors, strict=True):
-                row = c.row()
-                row["valid_ts"] = _epoch(row.pop("valid_from"))
-                row["vector"] = v.astype(np.float32)
-                rows.append(row)
+            rows = [
+                {**rows_of[c.id], "vector": v.astype(np.float32)} for c, v in zip(part, vectors, strict=True)
+            ]
             table.add(pa.Table.from_pylist(rows, schema=self._schema))
             done += len(part)
             if progress:
                 progress(done, len(fresh))
         if stale or fresh:
             self._reindex(table)
-        return {"chunks": len(wanted), "embedded": len(fresh), "removed": len(stale)}
+        return {"chunks": len(wanted), "embedded": len(fresh), "moved": len(moved), "removed": len(gone)}
 
     def _reindex(self, table) -> None:
         table.optimize()
