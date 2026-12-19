@@ -79,3 +79,9 @@ export function anyOf(names: string[]): string {
   if (names.length <= 1) return names[0] ?? ''
   return `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`
 }
+
+/** The name a node goes by in a list: the problem's title, with the step's place in the tree after it. */
+export function nodeName(n: { id: string; root: string; kind: string; title: string | null }): string {
+  const base = n.title || n.root
+  return n.kind === 'step' ? `${base} · ${tail(n.id, n.root)}` : base
+}
