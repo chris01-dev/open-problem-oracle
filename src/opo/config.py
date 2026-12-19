@@ -37,6 +37,16 @@ class Settings(BaseSettings):
         "https://leanprover-community.github.io/mathlib4_docs/declarations/declaration-data.bmp"
     )
 
+    # Models. Both were chosen by measurement on this corpus; "hash" selects a dependency-free stand-in.
+    embedder_model: str = "Octen/Octen-Embedding-8B"
+    embedder_query_template: str = "Instruct: {instruction}\nQuery:"
+    embedder_document_prefix: str = " "
+    embedder_max_tokens: int = 1024
+    embedder_batch_size: int = 16
+    reranker_model: str = "Qwen/Qwen3-Reranker-8B"
+    reranker_max_tokens: int = 1024
+    reranker_batch_size: int = 8
+
     api_host: str = "127.0.0.1"
     api_port: int = 8600
 

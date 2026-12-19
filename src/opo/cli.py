@@ -253,5 +253,83 @@ def quality() -> None:
     raise typer.Exit(0 if result["ok"] else 1)
 
 
+@app.command()
+def index(
+    kinds: str = typer.Option(
+        "claim,problem,strategy,review,proof", help="Chunk kinds to index, in this order."
+    ),
+    embedder: str | None = typer.Option(None, help="Embedding model; 'hash' needs no GPU."),
+    limit: int | None = typer.Option(None, help="Index at most this many chunks of each kind."),
+) -> None:
+    """Bring the search index in line with the warehouse, embedding only new or changed chunks."""
+    from opo.models.factory import make_embedder
+    from opo.retrieval.chunks import build_chunks
+    from opo.retrieval.index import ChunkIndex
+    from opo.store.warehouse import Warehouse
+
+    s = get_settings()
+    s.ensure_dirs()
+    wanted = [k.strip() for k in kinds.split(",") if k.strip()]
+    with Warehouse(s.warehouse_path) as w:
+        chunks = [c for c in build_chunks(w) if c.kind in wanted]
+    if limit:
+        seen: dict[str, int] = {}
+        kept = []
+        for c in chunks:
+            seen[c.kind] = seen.get(c.kind, 0) + 1
+            if seen[c.kind] <= limit:
+                kept.append(c)
+        chunks = kept
+    chunks.sort(key=lambda c: wanted.index(c.kind))
+    model = make_embedder(s, embedder)
+    ix = ChunkIndex(s.index_dir, model)
+
+    def progress(done: int, total: int) -> None:
+        if done == total or done % 2560 == 0:
+            typer.echo(f"embedded {done} of {total}")
+
+    typer.echo(json.dumps({"model": model.name, **ix.sync(chunks, progress=progress)}))
+
+
+@app.command()
+def evaluate(
+    relations: str = typer.Option("formalises,reduces_to", help="Question sets to run."),
+    n: int = typer.Option(300, help="Questions per set."),
+    cutoff: str = typer.Option(
+        "2026-12-10", help="Questions whose answer appeared on or after this day are scored."
+    ),
+    rerank: bool = typer.Option(False, help="Rerank the fused candidates."),
+    embedder: str | None = typer.Option(None, help="Embedding model the index was built with."),
+    reranker: str | None = typer.Option(None, help="Reranking model."),
+    seed: int = typer.Option(0, help="Which questions are sampled."),
+) -> None:
+    """Score search on questions whose answers are known from the warehouse."""
+    from datetime import UTC, datetime
+
+    from opo.models.factory import make_embedder, make_reranker
+    from opo.retrieval.evalsets import BUILDERS, run, sample, split
+    from opo.retrieval.index import ChunkIndex
+    from opo.retrieval.search import Searcher
+    from opo.store.warehouse import Warehouse
+
+    s = get_settings()
+    model = make_embedder(s, embedder)
+    searcher = Searcher(ChunkIndex(s.index_dir, model), model, make_reranker(s, reranker) if rerank else None)
+    day = datetime.fromisoformat(cutoff).replace(tzinfo=UTC)
+    report: dict[str, object] = {"embedder": model.name, "rerank": rerank, "cutoff": cutoff}
+    with Warehouse(s.warehouse_path) as w:
+        sets = {name: BUILDERS[name](w) for name in relations.split(",")}
+    for name, questions in sets.items():
+        _, later = split(questions, day)
+        later = sample(later, n, seed)
+        result = run(searcher, later, rerank=rerank)
+        report[name] = {
+            "questions": len(later),
+            "seconds_per_query": round(result.seconds_per_query, 3),
+            **{metric: str(est) for metric, est in result.scores().items()},
+        }
+    typer.echo(json.dumps(report, indent=2))
+
+
 if __name__ == "__main__":
     app()

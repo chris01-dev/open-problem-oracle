@@ -95,6 +95,12 @@ def reduces_to(w: Warehouse, limit: int | None = None, seed: int = 0) -> list[Qu
 BUILDERS = {"formalises": formalises, "reduces_to": reduces_to}
 
 
+def sample(questions: Sequence[Question], n: int, seed: int = 0) -> list[Question]:
+    """At most ``n`` questions, chosen the same way every time for a given seed."""
+    keyed = sorted(questions, key=lambda q: hashlib.sha1(f"{seed}:{q.id}".encode()).hexdigest())
+    return keyed[:n]
+
+
 def split(questions: Sequence[Question], cutoff: datetime) -> tuple[list[Question], list[Question]]:
     """(earlier, later). Questions whose moment is unknown are left out of both."""
     dated = [q for q in questions if q.at is not None]
