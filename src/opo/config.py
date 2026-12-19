@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     embedder_document_prefix: str = ""
     embedder_max_tokens: int = 768
     embedder_batch_size: int = 16
-    reranker_model: str = "Qwen/Qwen3-Reranker-8B"
+    reranker_model: str = "Qwen/Qwen3-Reranker-4B"
     reranker_max_tokens: int = 1024
     reranker_batch_size: int = 8
 

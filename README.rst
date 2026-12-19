@@ -69,6 +69,11 @@ Retrieval
 Formal claims are embedded and indexed with a keyword index over identifier-aware tokens; a query runs
 both, fuses the two rankings and can have a second model reread the best candidates. Queries are scored
 on questions whose answers come from the warehouse and appeared after a cut-off day (``opo evaluate``).
+Over 145,000 claims, the formal statement of an informal problem is the first result for 43% of such
+questions and for 61% after rereading (among the first ten: 65% and 73%); a rereading query takes about
+two seconds on one GPU. The reranker is the size that fits beside the embedder on a 32 GB card; in a
+smaller trial a model twice its size was level on this task and somewhat better at finding reduction
+steps.
 The same embeddings link every claim to its nearest claims (``opo neighbours``); how those neighbours
 fared, as of each morning, is evidence in the forecast and is listed on every problem page.
 
