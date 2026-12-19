@@ -271,7 +271,7 @@ def index(
     s = get_settings()
     s.ensure_dirs()
     wanted = [k.strip() for k in kinds.split(",") if k.strip()]
-    with Warehouse(s.warehouse_path) as w:
+    with Warehouse(s.warehouse_path, read_only=True) as w:
         chunks = [c for c in build_chunks(w) if c.kind in wanted]
     if limit:
         seen: dict[str, int] = {}
@@ -318,7 +318,7 @@ def evaluate(
     searcher = Searcher(ChunkIndex(s.index_dir, model), model, make_reranker(s, reranker) if rerank else None)
     day = datetime.fromisoformat(cutoff).replace(tzinfo=UTC)
     report: dict[str, object] = {"embedder": model.name, "rerank": rerank, "cutoff": cutoff}
-    with Warehouse(s.warehouse_path) as w:
+    with Warehouse(s.warehouse_path, read_only=True) as w:
         sets = {name: BUILDERS[name](w) for name in relations.split(",")}
     for name, questions in sets.items():
         _, later = split(questions, day)

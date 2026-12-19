@@ -65,3 +65,13 @@ def test_no_catalogue_field_that_is_rewritten_after_a_solve(world):
     frame = rows_at(world, datetime(2026, 12, 3, tzinfo=UTC))
     rewritten = {"catalogue_kind", "forum_posts", "difficulty", "level", "fame", "erdos_state", "category"}
     assert not rewritten & set(frame.columns)
+
+
+def test_closing_distance_of_a_node_with_reductions(world):
+    frame = rows_at(world, datetime(2026, 12, 6, tzinfo=UTC)).set_index("id")
+    top = frame.loc["A.a"]
+    # One reduction, two hypotheses, one of them proved: a single step stands between it and closing.
+    assert (top["min_left"], top["reductions_one_left"]) == (1, 1)
+    assert top["pulls_on_last_step"] >= 0
+    leaf = frame.loc["A.a.R1.H2"]
+    assert pd.isna(leaf["min_left"]) and leaf["reductions_one_left"] == 0

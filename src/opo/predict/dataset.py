@@ -54,6 +54,18 @@ children AS (
            count(*) FILTER (WHERE solved) AS own_steps_solved
     FROM base WHERE kind = 'step' GROUP BY target
 ),
+per_reduction AS (
+    SELECT target, reduction,
+           count(*) FILTER (WHERE NOT solved) AS left_open,
+           coalesce(sum(open_pulls) FILTER (WHERE NOT solved), 0) AS pulls_on_left
+    FROM base WHERE kind = 'step' GROUP BY target, reduction
+),
+closing AS (
+    SELECT target, min(left_open) AS min_left,
+           count(*) FILTER (WHERE left_open = 1) AS reductions_one_left,
+           coalesce(max(pulls_on_left) FILTER (WHERE left_open = 1), 0) AS pulls_on_last_step
+    FROM per_reduction GROUP BY target
+),
 source AS (
     SELECT p.source,
            count(*) FILTER (WHERE b.has_target) AS source_targets,
@@ -83,6 +95,8 @@ SELECT o.id, o.kind, o.root, o.depth,
        coalesce(g.solved, FALSE) AS target_solved,
        coalesce(c.own_reductions, 0) AS own_reductions, coalesce(c.own_steps, 0) AS own_steps,
        coalesce(c.own_steps_solved, 0) AS own_steps_solved,
+       cl.min_left, coalesce(cl.reductions_one_left, 0) AS reductions_one_left,
+       coalesce(cl.pulls_on_last_step, 0) AS pulls_on_last_step,
        src.source_solved / greatest(src.source_targets, 1) AS source_solved_rate,
        src.source_recent / greatest(src.source_targets - src.source_solved, 1) AS source_recent_rate,
        r.solved_last_day / greatest(r.open_now, 1) AS global_recent_rate
@@ -92,6 +106,7 @@ JOIN tree t ON t.root = o.root
 LEFT JOIN siblings s ON s.reduction = o.reduction
 LEFT JOIN base g ON g.id = o.target
 LEFT JOIN children c ON c.target = o.id
+LEFT JOIN closing cl ON cl.target = o.id
 LEFT JOIN source src ON src.source IS NOT DISTINCT FROM p.source
 CROSS JOIN recent r
 """
