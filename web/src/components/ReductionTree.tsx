@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import type { TreeNode } from '../api'
-import { tail } from '../format'
+import { percent, tail } from '../format'
 import { Meter } from './Bits'
 
 type Branch = { node: TreeNode; reductions: { id: string; steps: Branch[] }[] }
@@ -46,6 +46,16 @@ function Step({ branch, root, current }: { branch: Branch; root: string; current
           {node.kind === 'problem' ? node.id : `H${node.k}`}
         </Link>
         {node.role && <span className="tree-role">{node.role}</span>}
+        {!solved && node.chance !== null && node.chance !== undefined && (
+          <span className="tree-chance" title="Chance of an accepted proof within 7 days">
+            {percent(node.chance)}
+          </span>
+        )}
+        {reductions.length === 0 && (node.below ?? 0) > 0 && (
+          <Link to={`/node/${node.id}`} className="tree-more">
+            {node.below} more below, {node.open_below ?? 0} open
+          </Link>
+        )}
       </div>
       {reductions.map((r) => (
         <Reduction key={r.id} id={r.id} steps={r.steps} root={root} current={current} />

@@ -1,0 +1,106 @@
+"""Recorded forecasts and their track record, as the API serves them.
+
+Nothing is computed here: the numbers are read from the ledger and the scoreboard that `opo forecast`
+wrote, and reloaded when those files change.
+"""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+from opo.predict.ledger import HORIZONS, SHARE, Ledger
+
+SYSTEMS_SHOWN = 5
+
+
+class ForecastStore:
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self._frame: pd.DataFrame | None = None
+        self._meta: dict[str, Any] = {}
+        self._board: dict[str, Any] | None = None
+        self._stamp: tuple[float, float] | None = None
+
+    def _mtime(self, path: Path) -> float:
+        return path.stat().st_mtime if path.exists() else 0.0
+
+    def _refresh(self) -> None:
+        stamp = (
+            max(
+                self._mtime(self.folder / "live" / "chain.jsonl"),
+                self._mtime(self.folder / "replay" / "chain.jsonl"),
+            ),
+            self._mtime(self.folder / "scoreboard.json"),
+        )
+        if stamp == self._stamp:
+            return
+        self._stamp, self._frame, self._meta, self._board = stamp, None, {}, None
+        for name in ("live", "replay"):
+            ledger = Ledger(self.folder / name)
+            entries = ledger.entries()
+            if entries:
+                self._frame = ledger.latest().set_index("id")
+                self._meta = {
+                    "landmark": entries[-1].landmark,
+                    "made_at": entries[-1].made_at,
+                    "live": name == "live",
+                }
+                break
+        board = self.folder / "scoreboard.json"
+        if board.exists():
+            self._board = json.loads(board.read_text(encoding="utf-8"))
+
+    def board(self) -> dict[str, Any] | None:
+        self._refresh()
+        return self._board
+
+    def chances(self) -> pd.DataFrame | None:
+        """Node id and seven-day chance of everything forecast in the latest run."""
+        self._refresh()
+        if self._frame is None:
+            return None
+        column = f"p_{HORIZONS[-1]}d"
+        return self._frame[[column]].rename(columns={column: "chance"}).reset_index()
+
+    def _track(self, horizon: int, chance: float) -> dict[str, Any] | None:
+        row = ((self._board or {}).get("horizons") or {}).get(str(horizon))
+        if not row:
+            return None
+        for b in row["bins"]:
+            if b["low"] <= chance < b["high"] or (b["high"] == 1.0 and chance == 1.0):
+                return {k: b[k] for k in ("low", "high", "n", "solved")}
+        return None
+
+    def node(self, node_id: str) -> dict[str, Any] | None:
+        self._refresh()
+        if self._frame is None or node_id not in self._frame.index:
+            return None
+        row = self._frame.loc[node_id]
+        horizons = []
+        for h in HORIZONS:
+            if f"p_{h}d" in row:
+                chance = float(row[f"p_{h}d"])
+                horizons.append({"days": h, "chance": chance, "track": self._track(h, chance)})
+        names = (self._board or {}).get("systems_named") or {}
+        longest = horizons[-1]["chance"] if horizons else 0.0
+        systems = [
+            {
+                "system": column[len(SHARE) :],
+                "name": names.get(column[len(SHARE) :], column[len(SHARE) :]),
+                "share": float(row[column]),
+                "chance": float(row[column]) * longest,
+            }
+            for column in self._frame.columns
+            if column.startswith(SHARE) and float(row[column]) > 0
+        ]
+        systems.sort(key=lambda s: -s["share"])
+        hours = row.get("hours_open")
+        return {
+            **self._meta,
+            "node": node_id,
+            "hours_open": None if hours is None or pd.isna(hours) else float(hours),
+            "horizons": horizons,
+            "systems": systems[:SYSTEMS_SHOWN],
+        }

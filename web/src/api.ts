@@ -17,6 +17,7 @@ export type ProblemRow = {
   open_steps: number
   pulls: number
   last_event_at: string | null
+  chance: number | null
 }
 export type ProblemPage = { total: number; items: ProblemRow[] }
 
@@ -99,8 +100,55 @@ export type TreeNode = {
   solved_at: string | null
   role: string | null
   k: number | null
+  below?: number
+  open_below?: number
+  chance?: number | null
 }
-export type Tree = { root: string; nodes: TreeNode[] }
+export type Tree = { root: string; total?: number; partial?: boolean; nodes: TreeNode[] }
+
+export type Track = { low: number; high: number; n: number; solved: number }
+export type Forecast = {
+  node: string
+  landmark: string
+  made_at: string
+  live: boolean
+  hours_open: number | null
+  horizons: { days: number; chance: number; track: Track | null }[]
+  systems: { system: string; name: string; share: number; chance: number }[]
+}
+export type ScoreBin = { low: number; high: number; n: number; forecast: number; solved: number }
+export type ScoreDay = { landmark: string; live: boolean; n: number; solved: number; forecast: number }
+export type ScoreHorizon = {
+  n: number
+  solved: number
+  forecast: number
+  auc: number
+  brier: number
+  brier_skill: number | null
+  calibration_error: number
+  days: ScoreDay[]
+  bins: ScoreBin[]
+  ages: { age: string; n: number; solved: number; forecast: number }[]
+}
+export type ScoreSystem = {
+  system: string
+  name: string
+  horizon_days: number
+  n: number
+  delivered: number
+  forecast: number
+  auc: number
+}
+export type Scoreboard = {
+  known_until?: string
+  made_at?: string
+  latest: string | null
+  live_days: number
+  replayed_days: number
+  ledger_problems: string[]
+  horizons: Record<string, ScoreHorizon>
+  systems: ScoreSystem[]
+}
 export type NodeEvent = { happened_at: string; type: string; pr: number | null; detail: string | null }
 export type Status = {
   sources: Record<string, string>
@@ -159,6 +207,8 @@ export const api = {
   problems: (q: ProblemQuery, s?: AbortSignal) => getJson<ProblemPage>(problemsUrl(q), s),
   node: (id: string, s?: AbortSignal) => getJson<NodeDetail>(`/api/nodes/${enc(id)}`, s),
   tree: (id: string, s?: AbortSignal) => getJson<Tree>(`/api/nodes/${enc(id)}/tree`, s),
+  forecast: (id: string, s?: AbortSignal) => getJson<Forecast>(`/api/forecasts/${enc(id)}`, s),
+  scoreboard: (s?: AbortSignal) => getJson<Scoreboard>('/api/scoreboard', s),
   events: (id: string, s?: AbortSignal) =>
     getJson<{ node: string; events: NodeEvent[] }>(`/api/nodes/${enc(id)}/events`, s),
 }

@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api, problemsUrl, type ProblemQuery, type ProblemRow } from '../api'
 import { Async, Meter, OutcomeChip, StateChip } from '../components/Bits'
 import { MathText } from '../components/MathText'
-import { ago, count, stateOf } from '../format'
+import { ago, count, percent, stateOf } from '../format'
 import { useDebounced, useLoad } from '../hooks'
 
 const PAGE = 30
@@ -15,6 +15,7 @@ const STATES = [
 ]
 const SORTS = [
   ['recent', 'Latest activity'],
+  ['likely', 'Most likely to be solved'],
   ['active', 'Most attempts'],
   ['steps', 'Most open steps'],
   ['title', 'Title'],
@@ -39,6 +40,11 @@ function Row({ p }: { p: ProblemRow }) {
         {p.excerpt && <MathText text={p.excerpt} className="row-excerpt" />}
       </div>
       <div className="row-side">
+        {p.chance !== null && p.chance !== undefined && (
+          <span className="row-chance" title="Chance of an accepted proof within 7 days">
+            <strong>{percent(p.chance)}</strong> in 7 days
+          </span>
+        )}
         {p.steps > 0 && <Meter done={p.steps - p.open_steps} total={p.steps} label="reduction steps proved" />}
         <span className="muted">{p.pulls === 1 ? '1 attempt' : `${count(p.pulls)} attempts`}</span>
         {p.last_event_at && <span className="muted">{ago(p.last_event_at)}</span>}

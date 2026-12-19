@@ -1,6 +1,7 @@
 import { Link, useParams } from 'react-router-dom'
 import { api, type NodeDetail, type Pull, type Reduction, type Review } from '../api'
 import { Async, Lean, Meter, OutcomeChip, Section, StateChip } from '../components/Bits'
+import { ForecastCard } from '../components/Forecast'
 import { MathText } from '../components/MathText'
 import { ReductionTree } from '../components/ReductionTree'
 import { Timeline } from '../components/Timeline'
@@ -122,6 +123,7 @@ function Pulls({ items }: { items: Pull[] }) {
 function Detail({ node }: { node: NodeDetail }) {
   const tree = useLoad(`tree:${node.root}`, (s) => api.tree(node.root, s))
   const events = useLoad(`events:${node.id}`, (s) => api.events(node.id, s))
+  const forecast = useLoad(`forecast:${node.id}`, (s) => api.forecast(node.id, s))
   const outcome = node.solves[0]?.outcome
   const isStep = node.kind === 'step'
   return (
@@ -191,7 +193,19 @@ function Detail({ node }: { node: NodeDetail }) {
             </Section>
           )}
           <Section title="Reduction tree">
-            <Async value={tree}>{(t) => <ReductionTree nodes={t.nodes} root={t.root} current={node.id} />}</Async>
+            <Async value={tree}>
+              {(t) => (
+                <>
+                  <ReductionTree nodes={t.nodes} root={t.root} current={node.id} />
+                  {t.partial && (
+                    <p className="muted small">
+                      This tree has {t.total?.toLocaleString('en-US')} nodes; only the part around this one is drawn.
+                      Open a step to see what lies below it.
+                    </p>
+                  )}
+                </>
+              )}
+            </Async>
           </Section>
           {node.pulls.length > 0 && (
             <Section title="Attempts" aside={<span className="muted">pull requests naming this node</span>}>
@@ -200,6 +214,11 @@ function Detail({ node }: { node: NodeDetail }) {
           )}
         </div>
         <aside>
+          {forecast.state === 'ready' && (
+            <Section title="Forecast">
+              <ForecastCard forecast={forecast.data} />
+            </Section>
+          )}
           <Section title="Facts">
             <Facts node={node} />
           </Section>

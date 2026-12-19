@@ -643,3 +643,137 @@ summary:focus-visible {
 .timeline .tone-quiet {
   color: var(--muted);
 }
+
+/* ---- forecasts --------------------------------------------------------------------------------- */
+
+.lede {
+  max-width: 72ch;
+  margin: 0.5rem 0 0.25rem;
+}
+
+.gauge {
+  position: relative;
+  display: inline-block;
+  width: 100%;
+  min-width: 120px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--soft);
+  vertical-align: middle;
+}
+
+.gauge-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  min-width: 2px;
+  border-radius: 4px;
+  background: var(--info);
+}
+
+.gauge-mark {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+  box-shadow: 0 0 0 1px var(--panel);
+}
+
+.forecast {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.9rem 1rem;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.forecast p {
+  margin: 0;
+}
+
+.forecast h3 {
+  margin: 0.3rem 0 0;
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.forecast-lead {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.forecast-number {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.forecast-rest {
+  margin: 0;
+  display: flex;
+  gap: 1.5rem;
+}
+
+.forecast-rest dt {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.forecast-rest dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.forecast-systems {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+}
+
+.forecast-systems li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 70px 3.2rem;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.forecast-systems .gauge {
+  min-width: 0;
+}
+
+.forecast-system {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.forecast-systems .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.row-chance strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.tree-chance {
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tree-more {
+  font-size: 0.78rem;
+  white-space: nowrap;
+}

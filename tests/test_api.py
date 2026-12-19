@@ -95,3 +95,66 @@ def test_a_large_tree_comes_in_part(client, world, monkeypatch):
     assert below["A.a.R1.H2"] == 6 and below["A.a.R1.H2.R1.H1"] == 4 and below["A.a.R1.H2.R1.H2"] == 0
     deeper = client.get("/api/nodes/A.a.R1.H2.R1.H1/tree").json()
     assert "A.a.R1.H2.R1.H1.R1.H1" in [n["id"] for n in deeper["nodes"]]
+
+
+@pytest.fixture
+def forecasts(tmp_path, client):
+    import json
+    from datetime import UTC, datetime
+
+    import pandas as pd
+
+    from opo.api.app import get_store
+    from opo.api.forecasts import ForecastStore
+    from opo.predict.ledger import Ledger
+
+    made = pd.DataFrame(
+        {
+            "id": ["A.a", "A.a.R1.H2"],
+            "raw_1d": [0.02, 0.1],
+            "p_1d": [0.02, 0.1],
+            "p_3d": [0.05, 0.25],
+            "p_7d": [0.12, 0.4],
+            "hours_open": [200.0, 30.0],
+            "share:atlas-3": [0.75, 0.2],
+            "share:other": [0.25, 0.8],
+        }
+    )
+    Ledger(tmp_path / "live").append(made, datetime(2026, 12, 8, tzinfo=UTC))
+    board = {
+        "horizons": {"7": {"bins": [{"low": 0.1, "high": 0.2, "n": 500, "forecast": 0.14, "solved": 0.16}]}},
+        "systems_named": {"atlas-3": "Atlas-3", "other": "another system"},
+    }
+    (tmp_path / "scoreboard.json").write_text(json.dumps(board), encoding="utf-8")
+    app.dependency_overrides[get_store] = lambda: ForecastStore(tmp_path)
+    return client
+
+
+def test_no_forecasts_yet(client, tmp_path):
+    from opo.api.app import get_store
+    from opo.api.forecasts import ForecastStore
+
+    app.dependency_overrides[get_store] = lambda: ForecastStore(tmp_path / "none")
+    assert client.get("/api/scoreboard").status_code == 404
+    assert client.get("/api/forecasts/A.a").status_code == 404
+    assert all(p["chance"] is None for p in client.get("/api/problems").json()["items"])
+
+
+def test_node_forecast_with_track_record(forecasts):
+    r = forecasts.get("/api/forecasts/A.a").json()
+    assert r["live"] is True and r["landmark"].startswith("2026-12-08") and r["hours_open"] == 200.0
+    assert [(h["days"], h["chance"]) for h in r["horizons"]] == [(1, 0.02), (3, 0.05), (7, 0.12)]
+    assert r["horizons"][2]["track"] == {"low": 0.1, "high": 0.2, "n": 500, "solved": 0.16}
+    assert r["horizons"][0]["track"] is None
+    assert [(s["name"], s["share"]) for s in r["systems"]] == [("Atlas-3", 0.75), ("another system", 0.25)]
+    assert abs(r["systems"][0]["chance"] - 0.09) < 1e-9
+    assert forecasts.get("/api/forecasts/mo-1").status_code == 404
+    assert forecasts.get("/api/scoreboard").json()["systems_named"]["atlas-3"] == "Atlas-3"
+
+
+def test_problems_carry_and_sort_by_chance(forecasts):
+    items = forecasts.get("/api/problems", params={"sort": "likely"}).json()["items"]
+    assert items[0]["id"] == "A.a" and items[0]["chance"] == 0.12
+    assert all(p["chance"] is None for p in items[1:])
+    nodes = {n["id"]: n for n in forecasts.get("/api/nodes/A.a/tree").json()["nodes"]}
+    assert nodes["A.a.R1.H2"]["chance"] == 0.4

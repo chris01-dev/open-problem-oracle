@@ -1,4 +1,6 @@
 from collections.abc import Iterator
+from functools import lru_cache
+from pathlib import Path
 
 import duckdb
 from fastapi import Depends, FastAPI, HTTPException, Query
@@ -6,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from opo import __version__
 from opo.api import queries
+from opo.api.forecasts import ForecastStore
 from opo.config import get_settings
 
 app = FastAPI(title="Open-problem oracle", version=__version__)
@@ -31,6 +34,15 @@ def get_con() -> Iterator[duckdb.DuckDBPyConnection]:
         yield con
     finally:
         con.close()
+
+
+@lru_cache(maxsize=2)
+def _store(folder: Path) -> ForecastStore:
+    return ForecastStore(folder)
+
+
+def get_store() -> ForecastStore:
+    return _store(get_settings().forecasts_dir)
 
 
 @app.get("/api/health")
@@ -61,20 +73,47 @@ def problems(
     source: str | None = None,
     field: str | None = None,
     state: str | None = Query(None, pattern="^(open|solved|no_target)$"),
-    sort: str = Query("recent", pattern="^(recent|active|title|steps)$"),
+    sort: str = Query("recent", pattern="^(recent|active|title|steps|likely)$"),
     limit: int = Query(30, ge=1, le=200),
     offset: int = Query(0, ge=0),
     con: duckdb.DuckDBPyConnection = Depends(get_con),
+    store: ForecastStore = Depends(get_store),
 ) -> dict:
-    return queries.list_problems(con, q, kind, source, field, state, sort, limit, offset)
+    return queries.list_problems(con, q, kind, source, field, state, sort, limit, offset, store.chances())
+
+
+@app.get("/api/scoreboard")
+def scoreboard(store: ForecastStore = Depends(get_store)) -> dict:
+    board = store.board()
+    if board is None:
+        raise HTTPException(404, "No forecasts have been scored yet: run `opo forecast`.")
+    return board
+
+
+@app.get("/api/forecasts/{node_id:path}")
+def forecast(node_id: str, store: ForecastStore = Depends(get_store)) -> dict:
+    found = store.node(node_id)
+    if found is None:
+        raise HTTPException(404, "No forecast for this node: it is solved, has no formal target, or is new.")
+    return found
 
 
 @app.get("/api/nodes/{node_id:path}/tree")
-def node_tree(node_id: str, con: duckdb.DuckDBPyConnection = Depends(get_con)) -> dict:
+def node_tree(
+    node_id: str,
+    con: duckdb.DuckDBPyConnection = Depends(get_con),
+    store: ForecastStore = Depends(get_store),
+) -> dict:
     found = queries.node(con, node_id)
     if found is None:
         raise HTTPException(404, "No such node.")
-    return queries.tree(con, found["root"], under=node_id)
+    out = queries.tree(con, found["root"], under=node_id)
+    chances = store.chances()
+    if chances is not None:
+        known = dict(zip(chances["id"], chances["chance"], strict=True))
+        for item in out.get("nodes", []):
+            item["chance"] = known.get(item["id"])
+    return out
 
 
 @app.get("/api/nodes/{node_id:path}/events")

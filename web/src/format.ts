@@ -38,6 +38,14 @@ export function duration(fromIso: string, toIso: string): string {
 
 export const count = (n: number) => n.toLocaleString('en-US')
 
+/** A probability as a percentage: one decimal below ten percent, none above, never a false zero. */
+export function percent(p: number): string {
+  const v = 100 * p
+  if (v > 0 && v < 0.1) return '<0.1%'
+  if (v > 99.9 && v < 100) return '>99.9%'
+  return v < 10 ? `${v.toFixed(1)}%` : `${Math.round(v)}%`
+}
+
 /** The part of a node id after its root: "R1.H2.R1.H1". */
 export function tail(id: string, root: string): string {
   return id.startsWith(root + '.') ? id.slice(root.length + 1) : id

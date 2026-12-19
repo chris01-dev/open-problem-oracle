@@ -10,7 +10,9 @@ SORTS = {
     "active": "pulls DESC, id",
     "title": "title, id",
     "steps": "open_steps DESC, id",
+    "likely": "chance DESC NULLS LAST, id",
 }
+NO_FORECASTS = "(SELECT NULL::VARCHAR AS id, NULL::DOUBLE AS chance WHERE FALSE)"
 STATES = {
     "open": "n.target_at IS NOT NULL AND n.solved_at IS NULL",
     "solved": "n.solved_at IS NOT NULL",
@@ -70,7 +72,13 @@ def list_problems(
     sort: str = "recent",
     limit: int = 30,
     offset: int = 0,
+    chances: Any = None,
 ) -> dict[str, Any]:
+    """Catalogue problems, filtered and sorted. ``chances`` (id, chance) adds the latest solve forecast."""
+    forecast = NO_FORECASTS
+    if chances is not None:
+        con.register("forecast_now", chances)
+        forecast = "forecast_now"
     where, params = ["TRUE"], []
     if q:
         where.append("(p.id ILIKE ? OR p.title ILIKE ? OR p.statement ILIKE ?)")
@@ -105,9 +113,10 @@ def list_problems(
             SELECT p.id, p.title, p.source, p.kind, p.fields, left(p.statement, 280) AS excerpt,
                    n.target_at IS NOT NULL AS has_target, n.solved_at, s.outcome,
                    coalesce(t.steps, 0) AS steps, coalesce(t.open_steps, 0) AS open_steps,
-                   coalesce(a.pulls, 0) AS pulls, a.last_event_at
+                   coalesce(a.pulls, 0) AS pulls, a.last_event_at, f.chance
             FROM problems p
             JOIN nodes n ON n.id = p.id
+            LEFT JOIN {forecast} f ON f.id = p.id
             LEFT JOIN tree t ON t.root = p.id
             LEFT JOIN activity a ON a.node = p.id
             LEFT JOIN (

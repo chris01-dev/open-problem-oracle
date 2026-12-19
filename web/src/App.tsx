@@ -1,6 +1,7 @@
 import { NavLink, Route, Routes } from 'react-router-dom'
 import Explore from './pages/Explore'
 import NodePage from './pages/Node'
+import Scoreboard from './pages/Scoreboard'
 import Status from './pages/Status'
 
 export default function App() {
@@ -14,6 +15,7 @@ export default function App() {
           <NavLink to="/" end>
             Problems
           </NavLink>
+          <NavLink to="/scoreboard">Accuracy</NavLink>
           <NavLink to="/status">Data</NavLink>
         </nav>
       </header>
@@ -21,6 +23,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Explore />} />
           <Route path="/node/*" element={<NodePage />} />
+          <Route path="/scoreboard" element={<Scoreboard />} />
           <Route path="/status" element={<Status />} />
           <Route path="*" element={<p className="muted pad">There is no page at this address.</p>} />
         </Routes>
