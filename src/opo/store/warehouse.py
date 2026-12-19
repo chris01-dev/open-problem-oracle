@@ -11,6 +11,7 @@ from typing import Any
 import duckdb
 import pyarrow as pa
 
+from opo.ingest.github import GitHub
 from opo.ingest.mirror import Mirror
 from opo.ingest.pulls import PullLog
 from opo.ingest.snapshots import Snapshot
@@ -33,6 +34,8 @@ _ARROW = {
     "DATE": pa.string(),
 }
 _PULL_URL = re.compile(r"/pull/(\d+)")
+# SQL for the kind of file a folder holds; {col} is the column carrying the folder name.
+FOLDER_KIND = "CASE {col} WHEN 'proofs' THEN 'proof' WHEN 'reductions' THEN 'reduction' ELSE 'statement' END"
 _HYPOTHESIS = re.compile(r"H(\d+)")
 
 
@@ -234,6 +237,46 @@ class Warehouse:
                 if root_of(m.id, roots) in roots:
                     mentions.append({"sha": c.sha, "node": m.id, "hint": m.hint, "exact": m.exact})
         return {"commits": self.insert("commits", commits), "mentions": self.insert("mentions", mentions)}
+
+    # ---- library and gaps -----------------------------------------------------------------------------
+
+    def load_library(self, snap: Snapshot) -> int:
+        n = self.insert("library", snap.iter_jsonl("declarations.jsonl.gz"), replace=True)
+        self.set_meta("library_snapshot", snap.created_at.isoformat())
+        return n
+
+    def undated_files(self) -> list[tuple[str, str, str]]:
+        """(path, folder, node) of mirrored files that no merge accounts for and no lookup has dated."""
+        kind = FOLDER_KIND.format(col="f.folder")
+        return self.con.execute(
+            f"""
+            SELECT f.path, f.folder, f.node FROM files f
+            WHERE NOT EXISTS (SELECT 1 FROM merges m WHERE m.node = f.node AND m.kind = {kind})
+              AND NOT EXISTS (SELECT 1 FROM file_dates d WHERE d.path = f.path)
+            ORDER BY f.folder DESC, f.path
+            """
+        ).fetchall()
+
+    def load_file_dates(self, gh: GitHub, repo: str, limit: int | None = None) -> dict[str, int]:
+        """Ask the repository host when each undated file was first committed."""
+        todo = self.undated_files()
+        rows = []
+        for path, folder, node in todo[: limit or None]:
+            hit = gh.first_commit(repo, path)
+            rows.append(
+                {
+                    "path": path,
+                    "folder": folder,
+                    "node": node,
+                    "first_commit_at": hit[1] if hit else None,
+                    "sha": hit[0] if hit else None,
+                }
+            )
+            if len(rows) >= 200:
+                self.insert("file_dates", rows)
+                rows = []
+        self.insert("file_dates", rows)
+        return {"undated": len(todo), "looked_up": min(len(todo), limit or len(todo))}
 
     # ---- catalogue history ---------------------------------------------------------------------------
 

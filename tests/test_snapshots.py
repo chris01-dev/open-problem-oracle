@@ -101,3 +101,32 @@ def test_site_snapshot_pages_the_catalogue(tmp_path):
     assert seen[-1] == (10, 10)
     assert json.loads((snap.path / MANIFEST).read_text())["schema"] == "opo.snapshot.v1"
     assert snap.verify() == []
+
+
+def test_library_snapshot(tmp_path):
+    from opo.ingest.library import iter_declarations, snapshot_library
+
+    index = {
+        "declarations": {
+            "Nat.Prime.two_le": {
+                "kind": "theorem",
+                "docLink": "./Mathlib/Data/Nat/Prime/Defs.html#Nat.Prime.two_le",
+            },
+            "Finset.sum_le_sum": {
+                "kind": "theorem",
+                "docLink": "./Mathlib/Algebra/Order/BigOperators.html#x",
+            },
+        },
+        "modules": {"Mathlib.Data.Nat.Prime.Defs": {"importedBy": ["Mathlib.NumberTheory.Basic"]}},
+    }
+    transport = httpx.MockTransport(lambda r: httpx.Response(200, json=index))
+    settings = Settings(data_dir=tmp_path, library_index_url="https://docs.test/declaration-data.bmp")
+    fetcher = Fetcher("test/0", spacing=0.0, client=httpx.Client(transport=transport))
+    snap = snapshot_library(settings, fetcher, SnapshotStore(settings.snapshots_dir))
+    rows = {r["name"]: r for r in iter_declarations(snap)}
+    assert rows["Nat.Prime.two_le"] == {
+        "name": "Nat.Prime.two_le",
+        "kind": "theorem",
+        "module": "Mathlib.Data.Nat.Prime.Defs",
+    }
+    assert snap.manifest["meta"] == {"declarations": 2, "modules": 1}

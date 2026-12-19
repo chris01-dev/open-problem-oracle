@@ -81,6 +81,20 @@ def snapshot_reviews_cmd() -> None:
     typer.echo(f"{snap.path}  {json.dumps(snap.manifest['meta'])}")
 
 
+@snapshot_app.command("library")
+def snapshot_library_cmd() -> None:
+    """Take a snapshot of the library declaration index."""
+    from opo.ingest.http import Fetcher
+    from opo.ingest.library import snapshot_library
+    from opo.ingest.snapshots import SnapshotStore
+
+    s = get_settings()
+    s.ensure_dirs()
+    with Fetcher(s.user_agent, spacing=s.request_spacing, timeout=300.0) as fetcher:
+        snap = snapshot_library(s, fetcher, SnapshotStore(s.snapshots_dir))
+    typer.echo(f"{snap.path}  {json.dumps(snap.manifest['meta'])}")
+
+
 @snapshot_app.command("list")
 def snapshot_list() -> None:
     """List stored snapshots."""
@@ -158,6 +172,9 @@ def mirror(
 def build(
     proofs: bool = typer.Option(True, help="Parse proof files (slow the first time)."),
     history: bool = typer.Option(True, help="Read the catalogue files of past days (one fetch per new day)."),
+    lookups: int = typer.Option(
+        0, help="Look up the first commit of up to this many files no merge explains."
+    ),
 ) -> None:
     """Load snapshots, pull requests and the mirror into the warehouse, then derive the timeline."""
     from opo.ingest.mirror import Mirror
@@ -185,7 +202,17 @@ def build(
             report["files"] = w.load_files(mirror_, parse_proofs=proofs)
             if history:
                 report["catalogue_history"] = w.load_catalogue_history(mirror_)
+        library = store.latest("library")
+        if library is not None and w.meta("library_snapshot") != library.created_at.isoformat():
+            report["library"] = w.load_library(library)
         report["derived"] = derive(w)
+        if lookups:
+            from opo.ingest.github import GitHub
+            from opo.ingest.http import Fetcher
+
+            with Fetcher(s.user_agent, spacing=s.github_spacing) as fetcher:
+                report["lookups"] = w.load_file_dates(GitHub(fetcher, s.github_token), s.source_repo, lookups)
+            report["derived"] = derive(w)
     typer.echo(json.dumps(report, indent=2))
 
 

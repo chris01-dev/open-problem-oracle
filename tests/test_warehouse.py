@@ -88,3 +88,42 @@ def test_rebuild_is_idempotent(world, tmp_path):
     assert world.load_files(mirror)["statements"] == 0
     derive(world)
     assert {t: world.count(t) for t in before} == before
+
+
+class FakeHost:
+    def __init__(self, dates):
+        self.dates = dates
+        self.asked = []
+
+    def first_commit(self, repo, path):
+        self.asked.append(path)
+        return self.dates.get(path)
+
+
+def test_unexplained_files_are_dated_by_lookup(world):
+    # Forget how the reduction arrived, as if no commit or pull request had named it.
+    world.con.execute("DELETE FROM pulls WHERE number = 20")
+    derive(world)
+    assert world.undated_files() == [("reductions/A.a.R1.lean", "reductions", "A.a.R1")]
+    assert rows(world, "SELECT created_at FROM nodes WHERE id = 'A.a.R1.H2'") == [(None,)]
+
+    host = FakeHost({"reductions/A.a.R1.lean": ("abc", "2026-12-02T09:00:00Z")})
+    assert world.load_file_dates(host, "o/r") == {"undated": 1, "looked_up": 1}
+    derive(world)
+    assert rows(world, "SELECT kind, basis FROM merges WHERE node = 'A.a.R1'") == [("reduction", "lookup")]
+    assert rows(world, "SELECT strftime(created_at, '%m-%d %H') FROM nodes WHERE id = 'A.a.R1.H2'") == [
+        ("12-02 09",)
+    ]
+    # Answered once, never asked again.
+    assert world.undated_files() == []
+    world.load_file_dates(host, "o/r")
+    assert host.asked == ["reductions/A.a.R1.lean"]
+
+
+def test_cited_library_lemmas(world):
+    world.insert("library", [{"name": "Nat.Even.pos", "kind": "theorem", "module": "Lib.Nat"}], replace=True)
+    derive(world)
+    assert rows(world, "SELECT node, name FROM proof_uses ORDER BY node") == [
+        ("A.a.R1.H1", "Nat.Even.pos"),
+        ("mo-1", "Nat.Even.pos"),
+    ]

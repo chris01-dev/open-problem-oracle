@@ -27,7 +27,7 @@ from typing import Any
 from opo.parse.commits import hint_of
 from opo.parse.ids import parse as parse_id
 from opo.parse.ids import root_of
-from opo.store.warehouse import Warehouse
+from opo.store.warehouse import FOLDER_KIND, Warehouse
 
 log = logging.getLogger(__name__)
 
@@ -36,10 +36,17 @@ def derive(w: Warehouse) -> dict[str, int]:
     roots = w.roots()
     merges = _merges(w, roots)
     w.insert("merges", merges, replace=True)
+    _merges_from_lookups(w)
+    _proof_uses(w)
     nodes = _nodes(w, roots)
     w.insert("nodes", nodes, replace=True)
     _events(w)
-    return {"merges": len(merges), "nodes": len(nodes), "events": w.count("events")}
+    return {
+        "merges": w.count("merges"),
+        "nodes": len(nodes),
+        "events": w.count("events"),
+        "proof_uses": w.count("proof_uses"),
+    }
 
 
 def _merges(w: Warehouse, roots: set[str]) -> list[dict[str, Any]]:
@@ -118,6 +125,32 @@ def _merges(w: Warehouse, roots: set[str]) -> list[dict[str, Any]]:
         for rid, row in zip(free, announced, strict=False):
             add(row["sha"], row["merged_at"], row["pr"], rid, "reduction", "target")
     return out
+
+
+def _merges_from_lookups(w: Warehouse) -> None:
+    """Files that no commit message accounts for take the date of their first commit, looked up one by one."""
+    kind = FOLDER_KIND.format(col="d.folder")
+    w.con.execute(
+        f"""
+        INSERT INTO merges
+        SELECT d.sha, d.first_commit_at, NULL, d.node, {kind}, 'lookup'
+        FROM file_dates d
+        WHERE d.first_commit_at IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM merges m WHERE m.node = d.node AND m.kind = {kind})
+        """
+    )
+
+
+def _proof_uses(w: Warehouse) -> None:
+    """Library declarations each accepted proof cites, by name."""
+    w.con.execute("DELETE FROM proof_uses")
+    w.con.execute(
+        """
+        INSERT INTO proof_uses
+        SELECT p.node, u.name FROM proofs p, unnest(p.identifiers) AS u(name)
+        JOIN library l ON l.name = u.name
+        """
+    )
 
 
 def _nodes(w: Warehouse, roots: set[str]) -> list[dict[str, Any]]:

@@ -147,6 +147,18 @@ RAW = {
         last_day DATE,
         target_day DATE
     """,
+    "library": """
+        name VARCHAR PRIMARY KEY,
+        kind VARCHAR,
+        module VARCHAR
+    """,
+    "file_dates": """
+        path VARCHAR PRIMARY KEY,
+        folder VARCHAR,
+        node VARCHAR,
+        first_commit_at TIMESTAMPTZ,
+        sha VARCHAR
+    """,
     "meta": """
         key VARCHAR PRIMARY KEY,
         value VARCHAR
@@ -176,6 +188,10 @@ DERIVED = {
         target_basis VARCHAR,
         solved_at TIMESTAMPTZ,
         solved_pr INTEGER
+    """,
+    "proof_uses": """
+        node VARCHAR,
+        name VARCHAR
     """,
     "events": """
         node VARCHAR,

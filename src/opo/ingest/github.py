@@ -32,6 +32,22 @@ class GitHub:
         )
         return data["sha"]
 
+    def first_commit(self, repo: str, path: str) -> tuple[str, str] | None:
+        """(sha, commit time) of the oldest commit that touched a path, or None if there is none."""
+        page, oldest = 1, None
+        while True:
+            rows = self._fetcher.get_json(
+                f"{API}/repos/{repo}/commits",
+                params={"path": path, "per_page": 100, "page": page},
+                headers={**self._headers, "Accept": "application/vnd.github+json"},
+            )
+            if rows:
+                last = rows[-1]
+                oldest = (last["sha"], last["commit"]["committer"]["date"])
+            if len(rows) < 100:
+                return oldest
+            page += 1
+
     def pulls_page(
         self, repo: str, page: int, sort: str = "created", direction: str = "asc", per_page: int = 100
     ) -> list[dict[str, Any]]:

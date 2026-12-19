@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     request_spacing: float = 1.2
     catalogue_page_size: int = 200
 
+    # Names and kinds of every declaration of the Lean mathematical library, published with its documentation.
+    library_index_url: str = (
+        "https://leanprover-community.github.io/mathlib4_docs/declarations/declaration-data.bmp"
+    )
+
     api_host: str = "127.0.0.1"
     api_port: int = 8600
 
