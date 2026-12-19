@@ -80,3 +80,32 @@ def test_reliability_and_calibration_error():
 def test_scores_handle_one_class():
     out = ev.scores(np.zeros(10), np.full(10, 0.1))
     assert np.isnan(out["auc"]) and out["brier"] == pytest.approx(0.01)
+
+
+def test_trailing_recalibration_follows_a_level_shift():
+    from opo.predict.calibrate import apply_map, fit_map, trailing
+
+    # A forecaster that ranks perfectly but states a third of the true probability.
+    rng = np.random.default_rng(3)
+    rows = []
+    for d in range(10):
+        true = rng.uniform(0.05, 0.6, 3000)
+        y = rng.random(3000) < true
+        day = pd.Timestamp("2026-12-01", tz="UTC") + pd.Timedelta(days=d)
+        rows.append(pd.DataFrame({"landmark": day, "solved_1d": y, "raw": true / 3}))
+    frame = pd.concat(rows, ignore_index=True)
+    fixed = trailing(frame, frame["raw"], "solved_1d", pd.Timedelta(days=1), min_rows=500)
+    y = frame["solved_1d"].astype(int).to_numpy()
+    first = (frame["landmark"] == frame["landmark"].min()).to_numpy()
+    # The first day has no settled outcomes before it and keeps its raw forecast.
+    assert np.allclose(fixed[first], frame.loc[first, "raw"])
+    later = ~first
+    assert ev.calibration_error(y[later], frame.loc[later, "raw"].to_numpy()) > 0.15
+    assert ev.calibration_error(y[later], fixed[later].to_numpy()) < 0.03
+    # Within one day the map is monotone, so that day's ranking is untouched.
+    last = (frame["landmark"] == frame["landmark"].max()).to_numpy()
+    assert ev.scores(y[last], fixed[last].to_numpy())["auc"] == pytest.approx(
+        ev.scores(y[last], frame.loc[last, "raw"].to_numpy())["auc"], abs=1e-9
+    )
+    a, b = fit_map(np.array([0.1, 0.1, 0.1, 0.1]), np.array([0, 0, 1, 1]), slope=False)
+    assert b == 1.0 and apply_map(np.array([0.1]), a, b)[0] == pytest.approx(0.5, abs=1e-3)
