@@ -1,0 +1,103 @@
+import json
+from datetime import UTC, datetime
+
+import httpx
+import pytest
+
+from opo.config import Settings
+from opo.ingest.http import Fetcher
+from opo.ingest.site import CATALOGUE, RETURNS, SOLVED, snapshot_site
+from opo.ingest.snapshots import MANIFEST, SnapshotStore
+
+
+def test_snapshot_roundtrip(tmp_path):
+    store = SnapshotStore(tmp_path)
+    at = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    with store.new("demo", at=at) as snap:
+        snap.add_bytes("a.json", b'{"x": 1}', "https://x.test/a")
+        with snap.jsonl("rows.jsonl.gz", "https://x.test/rows") as sink:
+            sink.write({"id": "p1", "title": "Erdős"})
+            sink.write({"id": "p2"})
+        snap.meta["note"] = "ok"
+    got = store.latest("demo")
+    assert got is not None
+    assert got.created_at == at
+    assert got.read_json("a.json") == {"x": 1}
+    assert [r["id"] for r in got.iter_jsonl("rows.jsonl.gz")] == ["p1", "p2"]
+    assert got.files["rows.jsonl.gz"].rows == 2
+    assert got.manifest["meta"] == {"note": "ok"}
+    assert got.verify() == []
+
+
+def test_failed_snapshot_leaves_nothing(tmp_path):
+    store = SnapshotStore(tmp_path)
+    with pytest.raises(RuntimeError), store.new("demo") as snap:
+        snap.add_bytes("a.json", b"{}", "https://x.test/a")
+        raise RuntimeError("network died")
+    assert store.history("demo") == []
+    assert not any((tmp_path / "demo").iterdir())
+
+
+def test_verify_detects_changes(tmp_path):
+    store = SnapshotStore(tmp_path)
+    with store.new("demo") as snap:
+        snap.add_bytes("a.json", b'{"x": 1}', "https://x.test/a")
+    got = store.latest("demo")
+    (got.path / "a.json").write_bytes(b'{"x": 2}')
+    assert got.verify() == ["a.json"]
+
+
+def test_latest_is_newest(tmp_path):
+    store = SnapshotStore(tmp_path)
+    for day in (3, 1, 2):
+        with store.new("demo", at=datetime(2026, 12, day, tzinfo=UTC)) as snap:
+            snap.add_bytes("d.txt", str(day).encode(), "https://x.test/d")
+    assert store.latest("demo").read_bytes("d.txt") == b"3"
+    assert len(store.history("demo")) == 3
+    assert store.sources() == ["demo"]
+
+
+def _site(total: int):
+    problems = [{"id": f"p{i}", "title": f"Problem {i}", "kind": "open"} for i in range(total)]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/api/solved":
+            return httpx.Response(200, json={"count": 1, "solved": [{"problem_id": "p1"}]})
+        if path == "/api/research/returns":
+            return httpx.Response(200, json={"rows": []})
+        if path == "/api/problems":
+            offset = int(request.url.params["offset"])
+            limit = int(request.url.params["limit"])
+            assert request.url.params["full"] == "1"
+            return httpx.Response(
+                200,
+                json={
+                    "total": total,
+                    "upstream": {"commit": "abc"},
+                    "items": problems[offset : offset + limit],
+                },
+            )
+        return httpx.Response(404)
+
+    return handler
+
+
+def test_site_snapshot_pages_the_catalogue(tmp_path):
+    settings = Settings(data_dir=tmp_path, catalogue_page_size=4, request_spacing=0.0)
+    fetcher = Fetcher("test/0", spacing=0.0, client=httpx.Client(transport=httpx.MockTransport(_site(10))))
+    seen = []
+    snap = snapshot_site(
+        settings, fetcher, SnapshotStore(settings.snapshots_dir), progress=lambda a, b: seen.append((a, b))
+    )
+    assert [r["id"] for r in snap.iter_jsonl(CATALOGUE)] == [f"p{i}" for i in range(10)]
+    assert snap.read_json(SOLVED)["count"] == 1
+    assert snap.read_json(RETURNS) == {"rows": []}
+    assert snap.manifest["meta"] == {
+        "catalogue_total": 10,
+        "catalogue_rows": 10,
+        "upstream": {"commit": "abc"},
+    }
+    assert seen[-1] == (10, 10)
+    assert json.loads((snap.path / MANIFEST).read_text())["schema"] == "opo.snapshot.v1"
+    assert snap.verify() == []
