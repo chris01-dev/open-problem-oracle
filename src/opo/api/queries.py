@@ -1,0 +1,211 @@
+"""Read queries behind the API. Each takes a database connection and returns plain data."""
+
+from datetime import UTC, datetime
+from typing import Any
+
+import duckdb
+
+SORTS = {
+    "recent": "last_event_at DESC NULLS LAST, id",
+    "active": "pulls DESC, id",
+    "title": "title, id",
+    "steps": "open_steps DESC, id",
+}
+STATES = {
+    "open": "n.target_at IS NOT NULL AND n.solved_at IS NULL",
+    "solved": "n.solved_at IS NOT NULL",
+    "no_target": "n.target_at IS NULL",
+}
+
+
+def _utc(value: Any) -> Any:
+    # Times leave the database in the session's zone; the API always answers in UTC.
+    return value.astimezone(UTC) if isinstance(value, datetime) and value.tzinfo else value
+
+
+def _dicts(cur: duckdb.DuckDBPyConnection) -> list[dict[str, Any]]:
+    cols = [d[0] for d in cur.description]
+    return [dict(zip(cols, (_utc(v) for v in row), strict=True)) for row in cur.fetchall()]
+
+
+def status(con: duckdb.DuckDBPyConnection) -> dict[str, Any]:
+    meta = dict(con.execute("SELECT key, value FROM meta").fetchall())
+    nodes = _dicts(
+        con.execute(
+            """
+            SELECT kind, count(*) AS total, count(target_at) AS with_target, count(solved_at) AS solved,
+                   count(*) FILTER (WHERE target_at IS NOT NULL AND solved_at IS NULL) AS open
+            FROM nodes GROUP BY kind ORDER BY kind
+            """
+        )
+    )
+    last = con.execute("SELECT max(happened_at) FROM events").fetchall()[0][0]
+    return {"sources": meta, "nodes": nodes, "last_event_at": _utc(last)}
+
+
+def facets(con: duckdb.DuckDBPyConnection) -> dict[str, Any]:
+    return {
+        "sources": _dicts(
+            con.execute("SELECT source AS name, count(*) AS n FROM problems GROUP BY 1 ORDER BY 2 DESC")
+        ),
+        "kinds": _dicts(
+            con.execute("SELECT kind AS name, count(*) AS n FROM problems GROUP BY 1 ORDER BY 2 DESC")
+        ),
+        "fields": _dicts(
+            con.execute(
+                "SELECT f AS name, count(*) AS n FROM problems, unnest(fields) AS t(f) "
+                "GROUP BY 1 ORDER BY 2 DESC"
+            )
+        ),
+    }
+
+
+def list_problems(
+    con: duckdb.DuckDBPyConnection,
+    q: str | None = None,
+    kind: str | None = None,
+    source: str | None = None,
+    field: str | None = None,
+    state: str | None = None,
+    sort: str = "recent",
+    limit: int = 30,
+    offset: int = 0,
+) -> dict[str, Any]:
+    where, params = ["TRUE"], []
+    if q:
+        where.append("(p.id ILIKE ? OR p.title ILIKE ? OR p.statement ILIKE ?)")
+        params += [f"%{q}%"] * 3
+    if kind:
+        where.append("p.kind = ?")
+        params.append(kind)
+    if source:
+        where.append("p.source = ?")
+        params.append(source)
+    if field:
+        where.append("list_contains(p.fields, ?)")
+        params.append(field)
+    if state in STATES:
+        where.append(STATES[state])
+    clause = " AND ".join(where)
+    total = con.execute(
+        f"SELECT count(*) FROM problems p JOIN nodes n ON n.id = p.id WHERE {clause}", params
+    ).fetchall()[0][0]
+    items = _dicts(
+        con.execute(
+            f"""
+            WITH tree AS (
+                SELECT root, count(*) AS steps, count(*) FILTER (WHERE solved_at IS NULL) AS open_steps
+                FROM nodes WHERE kind = 'step' GROUP BY root
+            ),
+            activity AS (
+                SELECT node, count(*) FILTER (WHERE type = 'pull_opened') AS pulls,
+                       max(happened_at) AS last_event_at
+                FROM events GROUP BY node
+            )
+            SELECT p.id, p.title, p.source, p.kind, p.fields, left(p.statement, 280) AS excerpt,
+                   n.target_at IS NOT NULL AS has_target, n.solved_at, s.outcome,
+                   coalesce(t.steps, 0) AS steps, coalesce(t.open_steps, 0) AS open_steps,
+                   coalesce(a.pulls, 0) AS pulls, a.last_event_at
+            FROM problems p
+            JOIN nodes n ON n.id = p.id
+            LEFT JOIN tree t ON t.root = p.id
+            LEFT JOIN activity a ON a.node = p.id
+            LEFT JOIN (
+                SELECT node, any_value(outcome) AS outcome FROM solves GROUP BY node
+            ) s ON s.node = p.id
+            WHERE {clause}
+            ORDER BY {SORTS.get(sort, SORTS["recent"])}
+            LIMIT ? OFFSET ?
+            """,
+            [*params, limit, offset],
+        )
+    )
+    return {"total": total, "items": items}
+
+
+def node(con: duckdb.DuckDBPyConnection, node_id: str) -> dict[str, Any] | None:
+    rows = _dicts(
+        con.execute(
+            """
+            SELECT n.*, p.title, p.source, p.kind AS catalogue_kind, p.fields, p.statement, p.ref, p.prize,
+                   p.difficulty, p.erdos, st.context, st.module_doc, st.claim_doc, st.credit AS stated_by,
+                   h.doc AS role, h.k
+            FROM nodes n
+            LEFT JOIN problems p ON p.id = n.id
+            LEFT JOIN statements st ON st.node = n.id
+            LEFT JOIN hypotheses h ON h.id = n.id
+            WHERE n.id = ?
+            """,
+            [node_id],
+        )
+    )
+    if not rows:
+        return None
+    out = rows[0]
+    out["solves"] = _dicts(
+        con.execute(
+            "SELECT pr, handle, agent, model, polarity, solved_at, outcome FROM solves "
+            "WHERE node = ? ORDER BY solved_at",
+            [node_id],
+        )
+    )
+    out["reviews"] = _dicts(
+        con.execute(
+            "SELECT verdict, reviewer, reviewed_on, reason, evidence FROM reviews "
+            "WHERE node = ? ORDER BY reviewed_on",
+            [node_id],
+        )
+    )
+    out["reductions"] = _dicts(
+        con.execute(
+            """
+            SELECT r.id, r.idx, r.strategy, r.credit, r.n_hypotheses,
+                   (SELECT min(merged_at) FROM merges m
+                    WHERE m.node = r.id AND m.kind = 'reduction') AS merged_at,
+                   (SELECT count(*) FROM nodes s
+                    WHERE s.reduction = r.id AND s.solved_at IS NOT NULL) AS n_solved
+            FROM reductions r WHERE r.target = ? ORDER BY r.idx
+            """,
+            [node_id],
+        )
+    )
+    out["pulls"] = _dicts(
+        con.execute(
+            """
+            SELECT number, title, state, author, created_at, merged_at, closed_at, model_family
+            FROM pulls WHERE node = ? ORDER BY created_at DESC LIMIT 50
+            """,
+            [node_id],
+        )
+    )
+    proof = _dicts(
+        con.execute("SELECT polarity, credit, lines, tactics FROM proofs WHERE node = ?", [node_id])
+    )
+    out["proof"] = proof[0] if proof else None
+    return out
+
+
+def tree(con: duckdb.DuckDBPyConnection, root: str) -> list[dict[str, Any]]:
+    """Every provable node under a root, with the reduction it belongs to and whether it has fallen."""
+    return _dicts(
+        con.execute(
+            """
+            SELECT n.id, n.kind, n.target, n.reduction, n.depth, n.claim, n.created_at, n.solved_at,
+                   h.doc AS role, h.k
+            FROM nodes n LEFT JOIN hypotheses h ON h.id = n.id
+            WHERE n.root = ?
+            ORDER BY n.depth, n.id
+            """,
+            [root],
+        )
+    )
+
+
+def events(con: duckdb.DuckDBPyConnection, node_id: str, limit: int = 200) -> list[dict[str, Any]]:
+    return _dicts(
+        con.execute(
+            "SELECT happened_at, type, pr, detail FROM events WHERE node = ? "
+            "ORDER BY happened_at DESC, type LIMIT ?",
+            [node_id, limit],
+        )
+    )
