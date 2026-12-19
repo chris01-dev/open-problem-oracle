@@ -185,20 +185,48 @@ def node(con: duckdb.DuckDBPyConnection, node_id: str) -> dict[str, Any] | None:
     return out
 
 
-def tree(con: duckdb.DuckDBPyConnection, root: str) -> list[dict[str, Any]]:
-    """Every provable node under a root, with the reduction it belongs to and whether it has fallen."""
-    return _dicts(
+MAX_TREE = 600
+TREE_LEVELS = 2
+
+
+def tree(con: duckdb.DuckDBPyConnection, root: str, under: str | None = None) -> dict[str, Any]:
+    """Provable nodes under a root, each with the reduction it belongs to and whether it has fallen.
+
+    Small trees come whole. A large one comes in part: the path from the root down to ``under``, the steps
+    beside that path, and a few levels below it. Every node says how many steps lie beneath it, so the
+    reader can tell what was left out and ask for it.
+    """
+    total = con.execute("SELECT count(*) FROM nodes WHERE root = ?", [root]).fetchall()[0][0]
+    focus = under or root
+    partial = total > MAX_TREE
+    where, params = "n.root = ?", [root]
+    if partial:
+        depth = con.execute("SELECT depth FROM nodes WHERE id = ?", [focus]).fetchall()
+        focus_depth = depth[0][0] if depth else 0
+        # On the path: the focus is the node itself or lies beneath it. Beside the path: its target is.
+        where += """ AND (
+            n.id = ? OR starts_with(?, n.id || '.') OR n.target = ? OR starts_with(?, n.target || '.')
+            OR (starts_with(n.id, ? || '.') AND n.depth <= ?)
+        )"""
+        params += [focus, focus, focus, focus, focus, focus_depth + TREE_LEVELS]
+    nodes = _dicts(
         con.execute(
-            """
+            f"""
             SELECT n.id, n.kind, n.target, n.reduction, n.depth, n.claim, n.created_at, n.solved_at,
-                   h.doc AS role, h.k
+                   h.doc AS role, h.k,
+                   (SELECT count(*) FROM nodes d
+                    WHERE d.root = n.root AND starts_with(d.id, n.id || '.')) AS below,
+                   (SELECT count(*) FROM nodes d
+                    WHERE d.root = n.root AND starts_with(d.id, n.id || '.')
+                      AND d.solved_at IS NULL) AS open_below
             FROM nodes n LEFT JOIN hypotheses h ON h.id = n.id
-            WHERE n.root = ?
+            WHERE {where}
             ORDER BY n.depth, n.id
             """,
-            [root],
+            params,
         )
     )
+    return {"root": root, "total": total, "partial": partial, "focus": focus, "nodes": nodes}
 
 
 def events(con: duckdb.DuckDBPyConnection, node_id: str, limit: int = 200) -> list[dict[str, Any]]:

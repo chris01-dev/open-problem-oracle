@@ -38,10 +38,10 @@ class Settings(BaseSettings):
     )
 
     # Models. Both were chosen by measurement on this corpus; "hash" selects a dependency-free stand-in.
-    embedder_model: str = "Octen/Octen-Embedding-8B"
+    embedder_model: str = "Qwen/Qwen3-Embedding-4B"
     embedder_query_template: str = "Instruct: {instruction}\nQuery:"
-    embedder_document_prefix: str = " "
-    embedder_max_tokens: int = 1024
+    embedder_document_prefix: str = ""
+    embedder_max_tokens: int = 768
     embedder_batch_size: int = 16
     reranker_model: str = "Qwen/Qwen3-Reranker-8B"
     reranker_max_tokens: int = 1024

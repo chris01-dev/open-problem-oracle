@@ -74,7 +74,7 @@ def node_tree(node_id: str, con: duckdb.DuckDBPyConnection = Depends(get_con)) -
     found = queries.node(con, node_id)
     if found is None:
         raise HTTPException(404, "No such node.")
-    return {"root": found["root"], "nodes": queries.tree(con, found["root"])}
+    return queries.tree(con, found["root"], under=node_id)
 
 
 @app.get("/api/nodes/{node_id:path}/events")

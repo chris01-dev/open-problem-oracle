@@ -64,7 +64,34 @@ def test_reductions_on_the_target(client):
 
 def test_tree_and_events(client):
     r = client.get("/api/nodes/A.a.R1.H1/tree").json()
-    assert r["root"] == "A.a"
+    assert (r["root"], r["total"], r["partial"], r["focus"]) == ("A.a", 3, False, "A.a.R1.H1")
     assert [n["id"] for n in r["nodes"]] == ["A.a", "A.a.R1.H1", "A.a.R1.H2"]
+    assert [(n["below"], n["open_below"]) for n in r["nodes"]] == [(2, 1), (0, 0), (0, 0)]
     ev = client.get("/api/nodes/A.a.R1.H2/events").json()["events"]
     assert {e["type"] for e in ev} == {"created", "target", "pull_opened", "pull_closed"}
+
+
+def test_a_large_tree_comes_in_part(client, world, monkeypatch):
+    from opo.api import queries
+
+    # Hang a chain of reductions under H2, three levels deep, with a sibling at each level.
+    rows = []
+    parent = "A.a.R1.H2"
+    for depth in range(2, 5):
+        for k in (1, 2):
+            rows.append((f"{parent}.R1.H{k}", "step", "A.a", f"{parent}.R1", parent, depth))
+        parent = f"{parent}.R1.H1"
+    world.con.executemany(
+        "INSERT INTO nodes (id, kind, root, reduction, target, depth) VALUES (?, ?, ?, ?, ?, ?)", rows
+    )
+    monkeypatch.setattr(queries, "MAX_TREE", 5)
+    monkeypatch.setattr(queries, "TREE_LEVELS", 1)
+    r = client.get("/api/nodes/A.a.R1.H2/tree").json()
+    assert r["partial"] and r["total"] == 9 and r["focus"] == "A.a.R1.H2"
+    ids = [n["id"] for n in r["nodes"]]
+    # The path to the focus, its sibling, and one level below it; deeper levels are left out but counted.
+    assert ids == ["A.a", "A.a.R1.H1", "A.a.R1.H2", "A.a.R1.H2.R1.H1", "A.a.R1.H2.R1.H2"]
+    below = {n["id"]: n["below"] for n in r["nodes"]}
+    assert below["A.a.R1.H2"] == 6 and below["A.a.R1.H2.R1.H1"] == 4 and below["A.a.R1.H2.R1.H2"] == 0
+    deeper = client.get("/api/nodes/A.a.R1.H2.R1.H1/tree").json()
+    assert "A.a.R1.H2.R1.H1.R1.H1" in [n["id"] for n in deeper["nodes"]]

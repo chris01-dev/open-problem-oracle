@@ -1,14 +1,164 @@
-export type Health = {
-  status: string
-  version: string
-  warehouse: boolean
-  index: boolean
+export type Health = { status: string; version: string; warehouse: boolean; index: boolean }
+
+export type Facet = { name: string | null; n: number }
+export type Facets = { sources: Facet[]; kinds: Facet[]; fields: Facet[] }
+
+export type ProblemRow = {
+  id: string
+  title: string | null
+  source: string | null
+  kind: string | null
+  fields: string[] | null
+  excerpt: string | null
+  has_target: boolean
+  solved_at: string | null
+  outcome: string | null
+  steps: number
+  open_steps: number
+  pulls: number
+  last_event_at: string | null
+}
+export type ProblemPage = { total: number; items: ProblemRow[] }
+
+export type Solve = {
+  pr: number | null
+  handle: string | null
+  agent: string | null
+  model: string | null
+  polarity: string | null
+  solved_at: string | null
+  outcome: string | null
+}
+export type Review = {
+  verdict: string
+  reviewer: string
+  reviewed_on: string | null
+  reason: string | null
+  evidence: string[]
+}
+export type Reduction = {
+  id: string
+  idx: number | null
+  strategy: string | null
+  credit: string | null
+  n_hypotheses: number
+  n_solved: number
+  merged_at: string | null
+}
+export type Pull = {
+  number: number
+  title: string
+  state: string
+  author: string | null
+  created_at: string | null
+  merged_at: string | null
+  closed_at: string | null
+  model_family: string | null
+}
+export type NodeDetail = {
+  id: string
+  kind: 'problem' | 'step'
+  root: string
+  reduction: string | null
+  target: string | null
+  depth: number
+  claim: string | null
+  created_at: string | null
+  created_basis: string | null
+  target_at: string | null
+  target_basis: string | null
+  solved_at: string | null
+  solved_pr: number | null
+  title: string | null
+  source: string | null
+  catalogue_kind: string | null
+  fields: string[] | null
+  statement: string | null
+  ref: string | null
+  prize: string | null
+  context: string | null
+  module_doc: string | null
+  claim_doc: string | null
+  stated_by: string | null
+  role: string | null
+  k: number | null
+  solves: Solve[]
+  reviews: Review[]
+  reductions: Reduction[]
+  pulls: Pull[]
+  proof: { polarity: string | null; credit: string | null; lines: number; tactics: string } | null
+}
+export type TreeNode = {
+  id: string
+  kind: 'problem' | 'step'
+  target: string | null
+  reduction: string | null
+  depth: number
+  claim: string | null
+  created_at: string | null
+  solved_at: string | null
+  role: string | null
+  k: number | null
+}
+export type Tree = { root: string; nodes: TreeNode[] }
+export type NodeEvent = { happened_at: string; type: string; pr: number | null; detail: string | null }
+export type Status = {
+  sources: Record<string, string>
+  nodes: { kind: string; total: number; with_target: number; solved: number; open: number }[]
+  last_event_at: string | null
+}
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
 }
 
 export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(path, { signal, headers: { Accept: 'application/json' } })
-  if (!res.ok) throw new Error(`${path}: ${res.status}`)
+  if (!res.ok) {
+    let detail = res.statusText
+    try {
+      const body = await res.json()
+      if (typeof body?.detail === 'string') detail = body.detail
+    } catch {
+      // the body was not JSON; keep the status text
+    }
+    throw new ApiError(res.status, detail)
+  }
   return (await res.json()) as T
 }
 
-export const getHealth = (signal?: AbortSignal) => getJson<Health>('/api/health', signal)
+const enc = (id: string) => id.split('/').map(encodeURIComponent).join('/')
+
+export type ProblemQuery = {
+  q?: string
+  state?: string
+  source?: string
+  field?: string
+  kind?: string
+  sort?: string
+  limit?: number
+  offset?: number
+}
+
+export function problemsUrl(query: ProblemQuery): string {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== '' && value !== null) params.set(key, String(value))
+  }
+  return `/api/problems?${params}`
+}
+
+export const api = {
+  health: (s?: AbortSignal) => getJson<Health>('/api/health', s),
+  status: (s?: AbortSignal) => getJson<Status>('/api/status', s),
+  facets: (s?: AbortSignal) => getJson<Facets>('/api/facets', s),
+  problems: (q: ProblemQuery, s?: AbortSignal) => getJson<ProblemPage>(problemsUrl(q), s),
+  node: (id: string, s?: AbortSignal) => getJson<NodeDetail>(`/api/nodes/${enc(id)}`, s),
+  tree: (id: string, s?: AbortSignal) => getJson<Tree>(`/api/nodes/${enc(id)}/tree`, s),
+  events: (id: string, s?: AbortSignal) =>
+    getJson<{ node: string; events: NodeEvent[] }>(`/api/nodes/${enc(id)}/events`, s),
+}

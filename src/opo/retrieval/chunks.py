@@ -23,7 +23,8 @@ from typing import Any
 from opo.store.warehouse import Warehouse
 
 KINDS = ("problem", "claim", "strategy", "proof", "review")
-MAX_CONTEXT = 2500
+# Definitions are cut to this many characters so that the claim after them is never truncated away.
+MAX_CONTEXT = 1200
 MAX_TEXT = 6000
 
 _TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_']*|\d+|[^\sA-Za-z0-9_]")
