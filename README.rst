@@ -135,6 +135,13 @@ without the index, with less evidence):
     uv run opo forecast                  # replay, today's forecast, scoreboard
     uv run opo evaluate                  # retrieval scores on later questions
 
+After the first build, one command does the daily round: fetch what changed, rebuild, check, forecast
+and score. It stops before forecasting if the data checks fail.
+
+.. code-block:: sh
+
+    uv run opo refresh
+
 Run the API and the web interface:
 
 .. code-block:: sh
