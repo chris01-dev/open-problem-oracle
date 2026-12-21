@@ -21,6 +21,14 @@ Two parts do the work. A retrieval layer indexes the formal claims, with every i
 it became true, so the index can be queried as it stood on any past day. A prediction layer turns problem
 facts, activity and the fate of similar claims into forecasts that are checked forward in time.
 
+.. image:: docs/architecture.png
+   :alt: Sources, point-in-time warehouse, retrieval and forecasting, ledger and interface
+   :width: 100%
+
+.. image:: docs/results.png
+   :alt: Measured results: forecasts scored forward in time and what each retrieval technique added
+   :width: 100%
+
 Forecasts
 ---------
 
